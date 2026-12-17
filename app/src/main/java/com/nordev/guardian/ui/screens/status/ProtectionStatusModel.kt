@@ -18,6 +18,7 @@ enum class CheckIssue {
     WebStopped,
     WebAnotherVpn,
     WebNoNetwork,
+    WebAccessibility,
     UninstallOff,
 }
 
@@ -61,7 +62,7 @@ object ProtectionStatusModel {
                 usageGranted = usageAccessGranted,
                 accessibilityGranted = accessibilityGranted,
             ),
-            webCheck(webFilterEnabled, webFilterStatus),
+            webCheck(webFilterEnabled, webFilterStatus, accessibilityGranted),
             uninstallCheck(uninstallWanted, adminActive),
         )
         val hero = when {
@@ -89,10 +90,20 @@ object ProtectionStatusModel {
         return CheckStatus(ProtectionCheck.Limits, CheckState.Attention, issue)
     }
 
-    private fun webCheck(enabled: Boolean, status: WebFilterStatus): CheckStatus {
+    private fun webCheck(
+        enabled: Boolean,
+        status: WebFilterStatus,
+        accessibilityGranted: Boolean,
+    ): CheckStatus {
         if (!enabled) return CheckStatus(ProtectionCheck.Web, CheckState.Off)
         return when (status) {
-            WebFilterStatus.On -> CheckStatus(ProtectionCheck.Web, CheckState.On)
+            WebFilterStatus.On -> if (accessibilityGranted) {
+                CheckStatus(ProtectionCheck.Web, CheckState.On)
+            } else {
+                // The tunnel is up, but without Accessibility the Settings
+                // guard cannot ask for the parent PIN before a change.
+                CheckStatus(ProtectionCheck.Web, CheckState.Attention, CheckIssue.WebAccessibility)
+            }
             WebFilterStatus.NeedsConsent ->
                 CheckStatus(ProtectionCheck.Web, CheckState.Attention, CheckIssue.WebNeedsConsent)
             WebFilterStatus.AnotherVpn ->

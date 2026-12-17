@@ -57,6 +57,9 @@ import com.nordev.guardian.data.permissions.UsageAccessChecker
 import com.nordev.guardian.data.prefs.ParentPinRepository
 import com.nordev.guardian.data.prefs.PolicyRepository
 import com.nordev.guardian.data.prefs.SettingsRepository
+import com.nordev.guardian.data.security.ProtectionLevel
+import com.nordev.guardian.data.security.ProtectionLevelReader
+import com.nordev.guardian.data.security.ProtectionSnapshot
 import com.nordev.guardian.data.usage.UsageSnapshot
 import com.nordev.guardian.data.web.WebFilterStatus
 import com.nordev.guardian.data.web.WebFilterStatusReader
@@ -99,6 +102,7 @@ fun StatusScreen(
     val notificationChecker = remember { NotificationAccessChecker(context) }
     val adminChecker = remember { DeviceAdminAccessChecker(context) }
     val webStatusReader = remember { WebFilterStatusReader(context) }
+    val protectionReader = remember { ProtectionLevelReader(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val policy by policyRepository.snapshot.collectAsState(initial = null)
@@ -112,6 +116,7 @@ fun StatusScreen(
     var notificationsGranted by remember { mutableStateOf(true) }
     var adminActive by remember { mutableStateOf(false) }
     var webStatus by remember { mutableStateOf(WebFilterStatus.Off) }
+    var protectionState by remember { mutableStateOf<ProtectionSnapshot?>(null) }
     var refreshToken by remember { mutableIntStateOf(0) }
 
     DisposableEffect(lifecycleOwner) {
@@ -136,6 +141,7 @@ fun StatusScreen(
         notificationsGranted = notificationChecker.isGranted()
         adminActive = adminChecker.isGranted()
         webStatus = webStatusReader.read(webFilter?.enabled == true)
+        protectionState = protectionReader.read()
     }
 
     // A pre-existing admin (for example after an update) still counts as the
@@ -217,6 +223,11 @@ fun StatusScreen(
                     body = heroBody(overview),
                 )
             }
+            val protection = protectionState
+            if (overview != null && protection != null) {
+                Spacer(Modifier.height(16.dp))
+                ProtectionLevelCard(protection)
+            }
             Spacer(Modifier.height(24.dp))
             MetricCard(
                 label = stringResource(R.string.screen_time_today_label),
@@ -262,7 +273,7 @@ fun StatusScreen(
                                     null
                                 },
                                 onAction = if (check.state == CheckState.Attention) {
-                                    { onOpenGate(check.check.gateTarget()) }
+                                    { onOpenGate(check.gateTarget()) }
                                 } else {
                                     null
                                 },
@@ -305,6 +316,24 @@ fun StatusScreen(
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+@Composable
+private fun ProtectionLevelCard(state: ProtectionSnapshot) {
+    val strong = state.level == ProtectionLevel.Strong
+    ProblemCard(
+        severity = ProblemSeverity.Informational,
+        title = stringResource(
+            if (strong) R.string.protection_level_strong else R.string.protection_level_standard,
+        ),
+        body = stringResource(
+            if (strong) {
+                R.string.protection_level_strong_body
+            } else {
+                R.string.protection_level_standard_body
+            },
+        ),
+    )
 }
 
 @Composable
@@ -355,11 +384,15 @@ private fun ProtectionCheck.icon() = when (this) {
     ProtectionCheck.Uninstall -> Icons.Outlined.Shield
 }
 
-private fun ProtectionCheck.gateTarget(): StatusGateTarget = when (this) {
+private fun CheckStatus.gateTarget(): StatusGateTarget = when {
+    // Missing Accessibility is fixed on the permission list, even when the
+    // tunnel itself is healthy.
+    issue == CheckIssue.WebAccessibility -> StatusGateTarget.Permissions
     // Missing system access is fixed on the permission list.
-    ProtectionCheck.Limits, ProtectionCheck.Uninstall -> StatusGateTarget.Permissions
+    check == ProtectionCheck.Limits || check == ProtectionCheck.Uninstall ->
+        StatusGateTarget.Permissions
     // The Web tab owns consent, the filter switch, and the problem cards.
-    ProtectionCheck.Web -> StatusGateTarget.Web
+    else -> StatusGateTarget.Web
 }
 
 private fun CheckState.labelRes(): Int = when (this) {
@@ -382,5 +415,6 @@ private fun CheckIssue.textRes(): Int = when (this) {
     CheckIssue.WebStopped -> R.string.check_web_issue_stopped
     CheckIssue.WebAnotherVpn -> R.string.check_web_issue_another_vpn
     CheckIssue.WebNoNetwork -> R.string.check_web_issue_no_network
+    CheckIssue.WebAccessibility -> R.string.check_web_issue_accessibility
     CheckIssue.UninstallOff -> R.string.check_uninstall_issue
 }

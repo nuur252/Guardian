@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -51,12 +52,47 @@ class SettingsRepository(context: Context) {
         store.edit { it[UNINSTALL_PROTECTION_WANTED] = wanted }
     }
 
+    // New keys only: existing consent and protection keys keep their names and
+    // values so an update from 1.0.0 preserves the parent's choices.
+    val lastTamperAt: Flow<Long> = store.data.map { it[LAST_TAMPER_AT] ?: 0L }
+    val tamperCount: Flow<Long> = store.data.map { it[TAMPER_COUNT] ?: 0L }
+
+    suspend fun recordTamper(reason: String, now: Long = System.currentTimeMillis()) {
+        store.edit { prefs ->
+            prefs[LAST_TAMPER_AT] = now
+            prefs[TAMPER_COUNT] = (prefs[TAMPER_COUNT] ?: 0L) + 1L
+            prefs[LAST_TAMPER_REASON] = reason
+        }
+    }
+
+    suspend fun markWatchAlert(now: Long = System.currentTimeMillis()) {
+        store.edit { it[LAST_WATCH_ALERT_AT] = now }
+    }
+
+    suspend fun claimWatchAlert(now: Long = System.currentTimeMillis()): Boolean {
+        var claimed = false
+        store.edit { prefs ->
+            val last = prefs[LAST_WATCH_ALERT_AT] ?: 0L
+            if (now - last >= WATCH_ALERT_INTERVAL_MILLIS) {
+                prefs[LAST_WATCH_ALERT_AT] = now
+                claimed = true
+            }
+        }
+        return claimed
+    }
+
     private companion object {
+        const val WATCH_ALERT_INTERVAL_MILLIS = 6 * 60 * 60 * 1000L
+
         val USAGE_CONSENT_AT = longPreferencesKey("usage_access_consent_at")
         val NOTIFICATION_CONSENT_AT = longPreferencesKey("notifications_consent_at")
         val ACCESSIBILITY_CONSENT_AT = longPreferencesKey("accessibility_consent_at")
         val VPN_CONSENT_AT = longPreferencesKey("vpn_consent_at")
         val DEVICE_ADMIN_CONSENT_AT = longPreferencesKey("device_admin_consent_at")
         val UNINSTALL_PROTECTION_WANTED = booleanPreferencesKey("uninstall_protection_wanted")
+        val LAST_TAMPER_AT = longPreferencesKey("last_tamper_at")
+        val TAMPER_COUNT = longPreferencesKey("tamper_count")
+        val LAST_TAMPER_REASON = stringPreferencesKey("last_tamper_reason")
+        val LAST_WATCH_ALERT_AT = longPreferencesKey("last_watch_alert_at")
     }
 }

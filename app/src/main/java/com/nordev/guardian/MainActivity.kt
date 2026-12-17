@@ -12,15 +12,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.nordev.guardian.service.FilterWatchJobService
+import com.nordev.guardian.service.admin.DeviceOwnerPolicy
 import com.nordev.guardian.ui.components.GuardianBackground
 import com.nordev.guardian.ui.nav.GuardianNavHost
 import com.nordev.guardian.ui.nav.ThemeMode
 import com.nordev.guardian.ui.theme.GuardianTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        FilterWatchJobService.schedule(applicationContext)
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            DeviceOwnerPolicy.applyIfDeviceOwner(applicationContext)
+        }
         setContent {
             // Theme choice is in-memory for now.
             var themeMode by rememberSaveable { mutableStateOf(ThemeMode.System) }

@@ -22,6 +22,7 @@ class GuardianDeviceAdminReceiver : DeviceAdminReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 SettingsRepository(context).setUninstallProtectionWanted(true)
+                DeviceOwnerPolicy.applyIfDeviceOwner(context)
             } finally {
                 pending.finish()
             }

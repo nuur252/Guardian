@@ -139,11 +139,16 @@ background. Verified on the SM-A155F: `GuardianBoot: filter restored` after an
 While the filter is on, the accessibility service also watches for the system
 VPN settings screen. It matches package and class only:
 `com.android.settings.Settings$VpnSettingsActivity` on the SM-A155F, plus the
-AOSP `VpnSettings` fragment suffix. The guard host asks for the parent PIN; a
-correct PIN grants 60 seconds, then the guard returns. Back is ignored and Home
-works. This is a best-effort layer, not a system lock: Quick Settings can still
-disconnect the VPN, and the guard needs Accessibility. The Web help card states
-both limits.
+AOSP `VpnSettings` fragment suffix. The gear on a VPN row opens a generic
+`com.android.settings.SubSettings` screen, so the service carries the last
+handled Settings screen class as context; after a reconnect it resolves that
+context from recent resumed activity class names in `UsageStatsManager`. No
+screen text is read, and unrelated Settings subpages are not gated. A transient
+Device Admin screen seen in that history is ignored when resolving SubSettings.
+The guard host asks for the parent PIN; a correct PIN grants 60 seconds, then
+the guard returns. Back is ignored and Home works. This is a best-effort layer,
+not a system lock: Quick Settings can still disconnect the VPN, and the guard
+needs Accessibility. The Web help card states both limits.
 
 ## What this cannot do
 

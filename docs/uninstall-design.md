@@ -46,10 +46,13 @@ Settings > Remove Guardian (`parent/settings/remove`):
 - Class source: the window class decides first. On the SM-A155F the Samsung
   deactivation screen is an appcompat dialog, so the accessibility event reports
   `androidx.appcompat.app.AlertDialog` and the activity name never appears.
-  When the window class does not match, the service asks `UsageStatsManager`
-  for the activity that resumed in that package during the last two seconds and
-  matches that class instead. It is package and class information only: no view
-  is read, no text is compared, and no gesture is performed.
+  When the window class is a generic container, the service asks
+  `UsageStatsManager` for recent resumed activity class names in that package
+  (up to two minutes back) and matches the last non-container Settings screen.
+  It ignores a transient `DeviceAdminAdd` entry when resolving a `SubSettings`
+  screen, so a VPN gear subpage is not misclassified as admin protection. It is
+  package and class information only: no view is read, no text is compared, and
+  no gesture is performed.
 - Host: the existing block activity, in a dedicated admin-guard mode. It keeps
   its own empty task, ignores Back, and lets Home work.
 - Copy: "Uninstall protection is on" / "Enter your parent PIN to change it.

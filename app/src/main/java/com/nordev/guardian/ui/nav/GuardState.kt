@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 enum class GuardKind {
     WebFilterSettings,
     AdminProtection,
+    AccessibilitySettings,
 }
 
 // Memory-only, same process as the accessibility service. A correct PIN grants
@@ -24,6 +25,11 @@ object GuardState {
     @Volatile
     private var graceUntil: Long = 0L
 
+    // A just-unlocked parent change in System Settings is authorized, so the
+    // tunnel revocation it causes should not raise a tamper alert.
+    @Volatile
+    private var lastUnlockElapsed: Long = 0L
+
     fun guard(kind: GuardKind) {
         this.kind = kind
     }
@@ -35,11 +41,19 @@ object GuardState {
     fun inGrace(kind: GuardKind): Boolean =
         graceKind == kind && SystemClock.elapsedRealtime() < graceUntil
 
+    fun wasRecentlyUnlocked(
+        now: Long = SystemClock.elapsedRealtime(),
+        windowMillis: Long = AUTH_WINDOW_MILLIS,
+    ): Boolean = lastUnlockElapsed > 0L && now - lastUnlockElapsed in 0..windowMillis
+
     fun grantGrace(kind: GuardKind) {
+        val now = SystemClock.elapsedRealtime()
         graceKind = kind
-        graceUntil = SystemClock.elapsedRealtime() + GRACE_MILLIS
+        graceUntil = now + GRACE_MILLIS
+        lastUnlockElapsed = now
         clear()
     }
 
     private const val GRACE_MILLIS = 60_000L
+    private const val AUTH_WINDOW_MILLIS = 120_000L
 }

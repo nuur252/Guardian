@@ -53,6 +53,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nordev.guardian.R
+import com.nordev.guardian.data.security.ProtectionLevelReader
+import com.nordev.guardian.data.security.ProtectionSnapshot
 import com.nordev.guardian.data.web.UpstreamHealth
 import com.nordev.guardian.data.web.WebFilterStatus
 import com.nordev.guardian.data.web.WebFilterStatusReader
@@ -90,8 +92,10 @@ fun WebScreen(
 ) {
     val context = LocalContext.current
     val reader = remember(context) { WebFilterStatusReader(context) }
+    val protectionReader = remember(context) { ProtectionLevelReader(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var status by remember { mutableStateOf(WebFilterStatus.Off) }
+    var protection by remember { mutableStateOf<ProtectionSnapshot?>(null) }
     var upstream by remember { mutableStateOf(UpstreamHealth.state) }
     var resumeTick by remember { mutableIntStateOf(0) }
     var pendingRemoval by rememberSaveable { mutableStateOf<String?>(null) }
@@ -101,6 +105,7 @@ fun WebScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 status = reader.read(policy.enabled)
+                protection = protectionReader.read()
                 resumeTick += 1
             }
         }
@@ -117,6 +122,7 @@ fun WebScreen(
     LaunchedEffect(policy.enabled) {
         while (true) {
             status = reader.read(policy.enabled)
+            protection = protectionReader.read()
             delay(2_000)
         }
     }
@@ -156,6 +162,19 @@ fun WebScreen(
                     }
                 },
             )
+            val protectionNow = protection
+            if (policy.enabled && protectionNow != null &&
+                (!protectionNow.alwaysOnGuardian || !protectionNow.lockdownEnabled)
+            ) {
+                Spacer(Modifier.height(16.dp))
+                ProblemCard(
+                    severity = ProblemSeverity.Informational,
+                    title = stringResource(R.string.web_lockdown_setup_title),
+                    body = stringResource(R.string.web_lockdown_setup_body),
+                    actionLabel = stringResource(R.string.web_action_open_vpn_settings),
+                    onAction = onOpenVpnSettings,
+                )
+            }
             Spacer(Modifier.height(24.dp))
             SectionHeader(
                 title = stringResource(R.string.section_blocked_sites),

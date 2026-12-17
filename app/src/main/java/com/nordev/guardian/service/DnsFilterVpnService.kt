@@ -13,6 +13,7 @@ import com.nordev.guardian.BuildConfig
 import com.nordev.guardian.MainActivity
 import com.nordev.guardian.R
 import com.nordev.guardian.data.prefs.PolicyRepository
+import com.nordev.guardian.data.prefs.SettingsRepository
 import com.nordev.guardian.data.web.BlocklistRepository
 import com.nordev.guardian.data.web.UpstreamHealth
 import com.nordev.guardian.domain.web.DomainMatcher
@@ -21,10 +22,13 @@ import com.nordev.guardian.service.dns.DnsQuestion
 import com.nordev.guardian.service.dns.DotClient
 import com.nordev.guardian.service.dns.IpPacket
 import com.nordev.guardian.service.dns.UdpPacket
+import com.nordev.guardian.ui.nav.GuardState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -61,6 +65,7 @@ class DnsFilterVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        FilterWatchJobService.schedule(this)
         adultMatcher = BlocklistRepository(this).adultList().matcher
         val policyRepository = PolicyRepository(this)
         scope.launch {
@@ -111,7 +116,27 @@ class DnsFilterVpnService : VpnService() {
     }
 
     override fun onRevoke() {
+        // A parent who just passed the Settings guard is making an authorized
+        // change. Otherwise record the tamper, tell the parent, then try a
+        // recovery if the system still allows one.
+        val authorized = GuardState.wasRecentlyUnlocked()
         stopFilter()
+        if (authorized) return
+        recoveryScope.launch {
+            val app = applicationContext
+            runCatching {
+                val settings = SettingsRepository(app)
+                settings.recordTamper(TAMPER_VPN_REVOKED)
+                settings.markWatchAlert()
+                FilterAlertNotifier.notifyRevoked(app)
+            }
+            delay(RECOVERY_DELAY_MILLIS)
+            runCatching {
+                val enabled = PolicyRepository(app).webFilter.first().enabled
+                if (!enabled || isRunning()) return@runCatching
+                if (VpnService.prepare(app) == null) start(app)
+            }
+        }
     }
 
     @Synchronized
@@ -289,6 +314,8 @@ class DnsFilterVpnService : VpnService() {
         private const val UDP_HEADER = 8
         private const val MAX_PACKET = 32767
         private const val FORWARD_THREADS = 4
+        private const val RECOVERY_DELAY_MILLIS = 1_500L
+        private const val TAMPER_VPN_REVOKED = "vpn_revoked"
         internal const val ADDRESS_V4 = "10.111.222.1"
         private const val DNS_V4 = "10.111.222.2"
         internal const val ADDRESS_V6 = "fd00:1111:2222::1"
@@ -304,6 +331,10 @@ class DnsFilterVpnService : VpnService() {
 
         @Volatile
         private var running = false
+
+        // Runs after the revoked service is gone. A process-scoped scope keeps
+        // the short recovery attempt alive when stopSelf tears the service down.
+        private val recoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         fun isRunning(): Boolean = running
 

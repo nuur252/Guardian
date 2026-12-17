@@ -101,6 +101,17 @@ class ProtectionStatusModelTest {
     }
 
     @Test
+    fun webFilterNeedsAccessibilityForTheSettingsGuard() {
+        val result = overview(
+            limitsConfigured = false,
+            webFilterStatus = WebFilterStatus.On,
+            accessibilityGranted = false,
+        )
+        assertEquals(CheckState.Attention, result.checks[1].state)
+        assertEquals(CheckIssue.WebAccessibility, result.checks[1].issue)
+    }
+
+    @Test
     fun uninstallIsAttentionOnlyWhenTheParentAskedForIt() {
         val broken = overview(adminActive = false)
         assertEquals(CheckState.Attention, broken.checks[2].state)

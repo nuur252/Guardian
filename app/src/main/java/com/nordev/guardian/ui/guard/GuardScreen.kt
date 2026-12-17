@@ -80,18 +80,22 @@ fun GuardScreen(
     val title = when (kind) {
         GuardKind.WebFilterSettings -> stringResource(R.string.guard_web_title)
         GuardKind.AdminProtection -> stringResource(R.string.guard_admin_title)
+        GuardKind.AccessibilitySettings -> stringResource(R.string.guard_accessibility_title)
     }
     val body = when (kind) {
         GuardKind.WebFilterSettings -> stringResource(R.string.guard_web_body)
         GuardKind.AdminProtection -> stringResource(R.string.guard_admin_body)
+        GuardKind.AccessibilitySettings -> stringResource(R.string.guard_accessibility_body)
     }
     val unlockLabel = when (kind) {
         GuardKind.WebFilterSettings -> stringResource(R.string.guard_unlock)
         GuardKind.AdminProtection -> stringResource(R.string.guard_admin_unlock)
+        GuardKind.AccessibilitySettings -> stringResource(R.string.guard_accessibility_unlock)
     }
     val graceNote = when (kind) {
         GuardKind.WebFilterSettings -> stringResource(R.string.guard_grace_note)
         GuardKind.AdminProtection -> stringResource(R.string.guard_admin_grace_note)
+        GuardKind.AccessibilitySettings -> stringResource(R.string.guard_accessibility_grace_note)
     }
 
     fun confirm() {

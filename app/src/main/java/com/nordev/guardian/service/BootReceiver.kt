@@ -7,6 +7,8 @@ import android.net.VpnService
 import android.util.Log
 import com.nordev.guardian.BuildConfig
 import com.nordev.guardian.data.prefs.PolicyRepository
+import com.nordev.guardian.data.prefs.SettingsRepository
+import com.nordev.guardian.service.admin.DeviceOwnerPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,15 +26,24 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_MY_PACKAGE_REPLACED -> Unit
             else -> return
         }
+        FilterWatchJobService.schedule(context)
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
+                DeviceOwnerPolicy.applyIfDeviceOwner(context)
                 if (DnsFilterVpnService.isRunning()) return@launch
                 if (!PolicyRepository(context).webFilter.first().enabled) return@launch
                 // Consent can be withdrawn while the app is not running. Without
-                // it the start would throw, so leave the filter stopped and let
-                // the Web tab report the real state.
-                if (VpnService.prepare(context) != null) return@launch
+                // it the start would throw, so leave the filter stopped, record
+                // the loss, and alert the parent once instead of failing quietly.
+                if (VpnService.prepare(context) != null) {
+                    val settings = SettingsRepository(context)
+                    if (settings.claimWatchAlert()) {
+                        settings.recordTamper(TAMPER_BOOT_NO_CONSENT)
+                        FilterAlertNotifier.notifyRevoked(context)
+                    }
+                    return@launch
+                }
                 DnsFilterVpnService.start(context)
                 if (BuildConfig.DEBUG) Log.d(TAG, "filter restored")
             } catch (_: Exception) {
@@ -45,5 +56,6 @@ class BootReceiver : BroadcastReceiver() {
 
     private companion object {
         const val TAG = "GuardianBoot"
+        const val TAMPER_BOOT_NO_CONSENT = "boot_no_consent"
     }
 }

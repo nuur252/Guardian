@@ -17,8 +17,10 @@ import com.nordev.guardian.domain.block.AlwaysAllowed
 import com.nordev.guardian.domain.block.PolicySnapshot
 import com.nordev.guardian.ui.block.BlockActivity
 import com.nordev.guardian.ui.guard.GuardActivity
+import com.nordev.guardian.ui.nav.ActivityResume
 import com.nordev.guardian.ui.nav.BlockState
 import com.nordev.guardian.ui.nav.GuardKind
+import com.nordev.guardian.ui.nav.GuardMatcher
 import com.nordev.guardian.ui.nav.GuardState
 import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
@@ -44,29 +46,46 @@ class GuardianAccessibilityService : AccessibilityService() {
     @Volatile
     private var uninstallProtectionWanted = false
 
-    // The delayed Settings check must not fire after the parent already left.
+    // The delayed Settings check must not fire after the parent already left
+    // or after another Settings screen took over.
     @Volatile
     private var lastWindowPackage: String? = null
 
+    @Volatile
+    private var settingsEventSeq: Long = 0L
+
     // Home, keyboards, the dialer, the clock, and Guardian itself never get a
     // pause screen. The static part lives in the domain; the rest depends on
-    // this phone.
-    private val alwaysAllowed: Set<String> by lazy {
-        val keyboards = (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+    // this phone. The IMEs and home app are tracked separately so they do not
+    // erase the Settings context that guarded containers inherit.
+    private val keyboardPackages: Set<String> by lazy {
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
             ?.enabledInputMethodList
             ?.map { it.packageName }
             ?.toSet()
             .orEmpty()
-        val home = runCatching {
+    }
+
+    private val homePackage: String? by lazy {
+        runCatching {
             packageManager.resolveActivity(
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
                 PackageManager.MATCH_DEFAULT_ONLY,
             )?.activityInfo?.packageName
         }.getOrNull()
+    }
+
+    // Context for Settings screens that share one class, such as SubSettings
+    // behind the VPN list's gear or Samsung's appcompat Device Admin dialog.
+    // It is package and class history only; no screen text is read.
+    @Volatile
+    private var settingsContext: GuardKind? = null
+
+    private val alwaysAllowed: Set<String> by lazy {
         buildSet {
             addAll(AlwaysAllowed.packages)
-            addAll(keyboards)
-            home?.let(::add)
+            addAll(keyboardPackages)
+            homePackage?.let(::add)
             add(packageName)
         }
     }
@@ -108,25 +127,45 @@ class GuardianAccessibilityService : AccessibilityService() {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val packageName = event.packageName?.toString() ?: return
         lastWindowPackage = packageName
+        if (packageName in SETTINGS_PACKAGES) settingsEventSeq += 1L
         if (packageName in alwaysAllowed) {
             if (BuildConfig.DEBUG) Log.d(TAG, "skip $packageName")
             return
         }
         val className = event.className?.toString()
-        val guardKind = guardKindFor(packageName, className)
-        if (guardKind != null && raiseGuard(guardKind, className)) return
-        if (packageName in SETTINGS_PACKAGES) {
+        if (packageName in SETTINGS_PACKAGES && GuardMatcher.isContainer(className)) {
             // Samsung shows SecDeviceAdminAdd as an appcompat dialog, so the
-            // event class is androidx.appcompat.app.AlertDialog and the activity
-            // name never arrives here. Settings screens also share SubSettings.
-            // The resumed activity class from UsageStats is the same package and
-            // class information, without reading a single view.
+            // event class is androidx.appcompat.app.AlertDialog and the
+            // activity name never arrives here. The VPN gear also opens a
+            // generic SubSettings screen. Resolve the context from recent
+            // resumed activity class names first, then fall back to the last
+            // handled Settings screen. No view content is read.
+            val seq = settingsEventSeq
             scope.launch {
                 delay(SETTINGS_CLASS_DELAY_MS)
-                if (lastWindowPackage != packageName) return@launch
-                val resumed = resumedSettingsActivity(packageName) ?: return@launch
-                val kind = guardKindFor(packageName, resumed) ?: return@launch
-                raiseGuard(kind, resumed)
+                if (lastWindowPackage != packageName || settingsEventSeq != seq) return@launch
+                val lookup = GuardMatcher.contextFromHistory(
+                    packageName = packageName,
+                    currentClassName = className,
+                    recent = recentResumedActivities(),
+                )
+                val context = if (lookup.decided) {
+                    settingsContext = lookup.kind
+                    lookup.kind
+                } else {
+                    settingsContext
+                }
+                val kind = guardKindFor(packageName, className, context) ?: return@launch
+                settingsContext = kind
+                raiseGuard(kind, className)
+            }
+        } else {
+            val guardKind = guardKindFor(packageName, className, settingsContext)
+            if (guardKind != null) {
+                if (packageName in SETTINGS_PACKAGES) settingsContext = guardKind
+                if (raiseGuard(guardKind, className)) return
+            } else if (packageName in SETTINGS_PACKAGES) {
+                settingsContext = null
             }
         }
         val decision = evaluate(packageName)
@@ -152,6 +191,7 @@ class GuardianAccessibilityService : AccessibilityService() {
         val applies = when (kind) {
             GuardKind.WebFilterSettings -> webFilterEnabled
             GuardKind.AdminProtection -> uninstallProtectionWanted
+            GuardKind.AccessibilitySettings -> webFilterEnabled || uninstallProtectionWanted
         }
         if (!applies || GuardState.inGrace(kind)) return false
         if (BuildConfig.DEBUG) Log.d(TAG, "guard $kind $className")
@@ -166,17 +206,19 @@ class GuardianAccessibilityService : AccessibilityService() {
         return true
     }
 
-    private fun resumedSettingsActivity(packageName: String): String? {
-        val stats = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+    private fun recentResumedActivities(): List<ActivityResume> {
+        val stats = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+            ?: return emptyList()
         val now = System.currentTimeMillis()
-        val events = stats.queryEvents(now - SETTINGS_LOOKBACK_MS, now) ?: return null
+        val events = stats.queryEvents(now - SETTINGS_LOOKBACK_MS, now) ?: return emptyList()
         val event = UsageEvents.Event()
-        var resumed: String? = null
+        val resumed = ArrayList<ActivityResume>()
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             if (event.eventType != UsageEvents.Event.ACTIVITY_RESUMED) continue
-            if (event.packageName != packageName) continue
-            resumed = event.className
+            val pkg = event.packageName ?: continue
+            val cls = event.className ?: continue
+            resumed += ActivityResume(pkg, cls)
         }
         return resumed
     }
@@ -199,27 +241,20 @@ class GuardianAccessibilityService : AccessibilityService() {
     // AOSP's VpnSettings fragment and OEM wrappers. Private DNS is not a
     // standalone screen on this phone, and Quick Settings cannot be guarded.
     // The DeviceAdminAdd suffix plus the Samsung deactivation class cover the
-    // uninstall protection guard.
-    private fun guardKindFor(packageName: String, className: String?): GuardKind? {
-        if (className == null || packageName !in SETTINGS_PACKAGES) return null
-        return when {
-            className.endsWith("DeviceAdminAdd") || className == SAMSUNG_DEVICE_ADMIN_CLASS ->
-                GuardKind.AdminProtection
-            className.endsWith("VpnSettingsActivity") -> GuardKind.WebFilterSettings
-            className.endsWith(".VpnSettings") -> GuardKind.WebFilterSettings
-            else -> null
-        }
-    }
+    // uninstall protection guard. The matching rules live in GuardMatcher.
+    private fun guardKindFor(
+        packageName: String,
+        className: String?,
+        context: GuardKind? = null,
+    ): GuardKind? = GuardMatcher.kindFor(packageName, className, context)
 
     companion object {
         private const val MILLIS_PER_DAY = 86_400_000L
         private const val SETTINGS_CLASS_DELAY_MS = 300L
-        private const val SETTINGS_LOOKBACK_MS = 2_000L
+        private const val SETTINGS_LOOKBACK_MS = 120_000L
         private const val TAG = "Guardian"
         private const val SETTINGS_PACKAGE = "com.android.settings"
         private val SETTINGS_PACKAGES = setOf(SETTINGS_PACKAGE, "com.samsung.android.settings")
-        private const val SAMSUNG_DEVICE_ADMIN_CLASS =
-            "com.samsung.android.settings.applications.specialaccess.SecDeviceAdminAdd"
 
         // The platform owns the service lifecycle. The parent removal screen
         // only needs the live instance so the service can disable itself; no

@@ -4,7 +4,7 @@ Ordered checklist for Step 11's build half. Each step says what proves it.
 
 ## 1. Version
 
-`app/build.gradle.kts` has `versionCode = 1`, `versionName = "1.0.0"`. The
+`app/build.gradle.kts` has `versionCode = 2`, `versionName = "1.0.1"`. The
 Settings → About row reads `BuildConfig.VERSION_NAME`, so it cannot drift from
 the Gradle value again. Play never lets a versionCode be reused on the same
 track: bump `versionCode` on every later upload.
