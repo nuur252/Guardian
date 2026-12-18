@@ -44,6 +44,7 @@ import com.nordev.guardian.data.prefs.PolicyRepository
 import com.nordev.guardian.data.prefs.SettingsRepository
 import com.nordev.guardian.service.DnsFilterVpnService
 import com.nordev.guardian.service.admin.GuardianDeviceAdminReceiver
+import com.nordev.guardian.service.admin.UninstallProtectionPolicy
 import com.nordev.guardian.ui.screens.gate.GateScreen
 import com.nordev.guardian.ui.screens.onboarding.DisclosureScreen
 import com.nordev.guardian.ui.screens.onboarding.DisclosureType
@@ -299,9 +300,13 @@ fun GuardianNavHost(
                                 launchVpnAccess(context, vpnConsentLauncher::launch)
                             }
                             DisclosureType.DeviceAdmin.name -> {
-                                scope.launch { settingsRepository.recordDeviceAdminConsent() }
-                                navController.popBackStack()
-                                launchDeviceAdmin(context)
+                                if (UninstallProtectionPolicy.enabled) {
+                                    scope.launch { settingsRepository.recordDeviceAdminConsent() }
+                                    navController.popBackStack()
+                                    launchDeviceAdmin(context)
+                                } else {
+                                    navController.popBackStack()
+                                }
                             }
                             else -> navController.popBackStack()
                         }
@@ -396,6 +401,7 @@ private fun launchVpnAccess(context: Context, launchForResult: (Intent) -> Unit)
 // the admin list. Android exposes no public action for that list, so target the
 // platform Settings activity and fall back to Security settings when missing.
 private fun launchDeviceAdmin(context: Context) {
+    if (!UninstallProtectionPolicy.enabled) return
     runCatching {
         if (DeviceAdminAccessChecker(context).isGranted()) {
             launchAdminList(context)

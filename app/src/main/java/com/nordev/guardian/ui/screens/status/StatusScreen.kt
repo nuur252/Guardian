@@ -57,6 +57,7 @@ import com.nordev.guardian.data.permissions.UsageAccessChecker
 import com.nordev.guardian.data.prefs.ParentPinRepository
 import com.nordev.guardian.data.prefs.PolicyRepository
 import com.nordev.guardian.data.prefs.SettingsRepository
+import com.nordev.guardian.service.admin.UninstallProtectionPolicy
 import com.nordev.guardian.data.security.ProtectionLevel
 import com.nordev.guardian.data.security.ProtectionLevelReader
 import com.nordev.guardian.data.security.ProtectionSnapshot
@@ -146,8 +147,9 @@ fun StatusScreen(
 
     // A pre-existing admin (for example after an update) still counts as the
     // parent's choice. Record it so a later deactivation reads as broken.
+    // Recovery builds disable Device Admin, so they neither record nor report it.
     LaunchedEffect(adminActive, uninstallWanted) {
-        if (adminActive && !uninstallWanted) {
+        if (UninstallProtectionPolicy.enabled && adminActive && !uninstallWanted) {
             settingsRepository.setUninstallProtectionWanted(true)
         }
     }
@@ -163,8 +165,8 @@ fun StatusScreen(
             accessibilityGranted = accessibilityGranted,
             webFilterEnabled = loadedFilter.enabled,
             webFilterStatus = webStatus,
-            uninstallWanted = uninstallWanted,
-            adminActive = adminActive,
+            uninstallWanted = UninstallProtectionPolicy.enabled && uninstallWanted,
+            adminActive = UninstallProtectionPolicy.enabled && adminActive,
         )
     } else {
         null

@@ -67,6 +67,44 @@ Settings > Remove Guardian (`parent/settings/remove`):
   Settings screen is not usable underneath.
 - Guardian's own package is always allowed so the guard cannot block itself.
 
+## Temporary recovery build 1.0.3
+
+Release 1.0.3 temporarily disables uninstall protection because the current
+Parent PIN was lost and cannot authenticate the parent removal screen. The
+package name and signing key are unchanged, so this build installs in place over
+1.0.0–1.0.2 and keeps all app data, rules, and the stored PIN hash untouched.
+
+What is disabled:
+
+- `UninstallProtectionPolicy.enabled` is `false` for this release. The
+  Accessibility guard ignores the Device Admin screens while it is off, the
+  Permissions screen hides the Device Admin card, and onboarding does not
+  request or record Device Admin consent.
+- The status screen treats Uninstall protection as neutral Off and does not
+  write the stored `uninstallProtectionWanted` preference.
+
+How the existing active admin is removed safely:
+
+1. `GuardianProtection.enforceBuildPolicy()` calls
+   `DevicePolicyManager.removeActiveAdmin()` for Guardian's own
+   `GuardianDeviceAdminReceiver` component when it is active. Android allows an
+   app to remove its own active admin without the Parent PIN.
+2. It runs from `MainActivity.onCreate`, `BootReceiver` (including
+   `ACTION_MY_PACKAGE_REPLACED`, so an in-place update removes the old admin even
+   before the app is opened), `GuardianAccessibilityService` create/connect, and
+   `GuardianDeviceAdminReceiver.onEnabled` if the system tries to enable it
+   again.
+3. It changes no PIN, rules, schedules, web-filter settings, or other app data.
+   It does not clear or rewrite the stored uninstall-protection preference.
+4. After installing 1.0.3, the phone can uninstall Guardian through normal
+   Android Settings. Reinstalling starts with fresh app data and lets the parent
+   set a new PIN.
+
+This recovery behavior is code- and unit-tested for the policy flag; real-phone
+verification of the update-and-uninstall path remains pending until the
+SM-A155F is available. To re-enable uninstall protection, ship a later release
+that sets `UninstallProtectionPolicy.enabled` back to `true`.
+
 ## Failure states
 
 | State | Detection | UI |

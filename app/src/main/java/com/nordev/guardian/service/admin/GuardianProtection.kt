@@ -10,6 +10,18 @@ import com.nordev.guardian.service.GuardianAccessibilityService
 // uninstall screen. Order matters: the tunnel and the guard go down first, then
 // the admin, so nothing keeps running if the parent cancels the uninstall.
 object GuardianProtection {
+    // When uninstall protection is disabled in a recovery build, remove this
+    // app's own active Device Admin component. Android permits an app to remove
+    // its own admin without the Parent PIN; app data and the PIN are untouched.
+    fun enforceBuildPolicy(context: Context) {
+        if (UninstallProtectionPolicy.enabled) return
+        val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return
+        val admin = ComponentName(context, GuardianDeviceAdminReceiver::class.java)
+        runCatching {
+            if (manager.isAdminActive(admin)) manager.removeActiveAdmin(admin)
+        }
+    }
+
     fun turnOff(context: Context) {
         DnsFilterVpnService.stop(context)
         GuardianAccessibilityService.requestStop()

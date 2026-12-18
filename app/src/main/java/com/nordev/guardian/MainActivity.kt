@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.nordev.guardian.service.FilterWatchJobService
 import com.nordev.guardian.service.admin.DeviceOwnerPolicy
+import com.nordev.guardian.service.admin.GuardianProtection
 import com.nordev.guardian.ui.components.GuardianBackground
 import com.nordev.guardian.ui.nav.GuardianNavHost
 import com.nordev.guardian.ui.nav.ThemeMode
@@ -26,6 +27,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        GuardianProtection.enforceBuildPolicy(applicationContext)
         enableEdgeToEdge()
         FilterWatchJobService.schedule(applicationContext)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {

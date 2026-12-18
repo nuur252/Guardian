@@ -55,6 +55,7 @@ import com.nordev.guardian.data.permissions.NotificationAccessChecker
 import com.nordev.guardian.data.permissions.UsageAccessChecker
 import com.nordev.guardian.data.permissions.VpnAccessChecker
 import com.nordev.guardian.data.prefs.SettingsRepository
+import com.nordev.guardian.service.admin.UninstallProtectionPolicy
 import com.nordev.guardian.ui.theme.LocalGuardianStatusColors
 
 @Composable
@@ -240,23 +241,25 @@ fun PermissionsScreen(
                 }
             },
         )
-        PermissionCard(
-            icon = Icons.Outlined.AdminPanelSettings,
-            name = stringResource(R.string.perm_admin),
-            reason = stringResource(R.string.perm_admin_reason),
-            status = stringResource(
-                if (deviceAdminGranted) R.string.permission_state_on else R.string.permission_state_off,
-            ),
-            statusOn = deviceAdminGranted,
-            setupLabel = deviceAdminActionLabel,
-            onSetup = {
-                if (deviceAdminGranted || deviceAdminConsentAt > 0L) {
-                    onOpenDeviceAdminSettings()
-                } else {
-                    onOpenDisclosure(DisclosureType.DeviceAdmin)
-                }
-            },
-        )
+        if (UninstallProtectionPolicy.enabled) {
+            PermissionCard(
+                icon = Icons.Outlined.AdminPanelSettings,
+                name = stringResource(R.string.perm_admin),
+                reason = stringResource(R.string.perm_admin_reason),
+                status = stringResource(
+                    if (deviceAdminGranted) R.string.permission_state_on else R.string.permission_state_off,
+                ),
+                statusOn = deviceAdminGranted,
+                setupLabel = deviceAdminActionLabel,
+                onSetup = {
+                    if (deviceAdminGranted || deviceAdminConsentAt > 0L) {
+                        onOpenDeviceAdminSettings()
+                    } else {
+                        onOpenDisclosure(DisclosureType.DeviceAdmin)
+                    }
+                },
+            )
+        }
         Spacer(Modifier.height(16.dp))
     }
     if (showLaterDialog) {

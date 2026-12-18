@@ -15,6 +15,8 @@ import com.nordev.guardian.data.prefs.SettingsRepository
 import com.nordev.guardian.domain.block.AccessDecision
 import com.nordev.guardian.domain.block.AlwaysAllowed
 import com.nordev.guardian.domain.block.PolicySnapshot
+import com.nordev.guardian.service.admin.GuardianProtection
+import com.nordev.guardian.service.admin.UninstallProtectionPolicy
 import com.nordev.guardian.ui.block.BlockActivity
 import com.nordev.guardian.ui.guard.GuardActivity
 import com.nordev.guardian.ui.nav.ActivityResume
@@ -95,6 +97,7 @@ class GuardianAccessibilityService : AccessibilityService() {
     // Guardian.
     override fun onCreate() {
         super.onCreate()
+        GuardianProtection.enforceBuildPolicy(applicationContext)
         val repository = PolicyRepository(this)
         scope.launch {
             repository.snapshot.collect { sharedPolicy = it }
@@ -120,6 +123,7 @@ class GuardianAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        GuardianProtection.enforceBuildPolicy(applicationContext)
         instance = this
     }
 
@@ -190,8 +194,10 @@ class GuardianAccessibilityService : AccessibilityService() {
     private fun raiseGuard(kind: GuardKind, className: String?): Boolean {
         val applies = when (kind) {
             GuardKind.WebFilterSettings -> webFilterEnabled
-            GuardKind.AdminProtection -> uninstallProtectionWanted
-            GuardKind.AccessibilitySettings -> webFilterEnabled || uninstallProtectionWanted
+            GuardKind.AdminProtection ->
+                UninstallProtectionPolicy.enabled && uninstallProtectionWanted
+            GuardKind.AccessibilitySettings ->
+                webFilterEnabled || (UninstallProtectionPolicy.enabled && uninstallProtectionWanted)
         }
         if (!applies || GuardState.inGrace(kind)) return false
         if (BuildConfig.DEBUG) Log.d(TAG, "guard $kind $className")

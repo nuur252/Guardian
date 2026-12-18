@@ -6,13 +6,19 @@ Guardian sets daily app limits, bedtime and study schedules, and a DNS-based
 website filter, then reports screen time to the parent. There is no Guardian
 account, no Guardian server, no ads, and no analytics.
 
-**Current release: [v1.0.2](https://github.com/Nor2522/Guardian/releases/tag/v1.0.2)** —
-Android 8.0+ (API 26), `com.nordev.guardian`, versionCode 3.
+**Current release: [v1.0.3](https://github.com/Nor2522/Guardian/releases/tag/v1.0.3)** —
+Android 8.0+ (API 26), `com.nordev.guardian`, versionCode 4.
 
-**Verification note:** The new VPN deletion guard and recovery are unit-tested
-and built, but real-device verification on the SM-A155F is still pending. Samsung
-VPN guard and recovery behavior should not be treated as confirmed until tested
-on that phone.
+**Recovery build note:** Uninstall protection (Device Admin) is temporarily
+disabled in 1.0.3 so a phone whose Parent PIN was lost can remove Guardian and
+set a new PIN. Updating keeps app data and the existing PIN; this release only
+removes Guardian's active Device Admin component. It does not reset or replace
+the PIN.
+
+**Verification note:** The 1.0.2 VPN deletion guard and recovery remain
+unit-tested and built, but real-device verification on the SM-A155F is still
+pending. Samsung VPN guard and recovery behavior should not be treated as
+confirmed until tested on that phone.
 
 [Website](https://nor2522.github.io/Guardian/) ·
 [Download](https://github.com/Nor2522/Guardian/releases/latest) ·
@@ -84,22 +90,24 @@ leaves the device is the domain names looked up while the filter is on.
 
 ### From GitHub Releases
 
-1. Download `Guardian-1.0.2.apk` from the
+1. Download `Guardian-1.0.3.apk` from the
    [latest release](https://github.com/Nor2522/Guardian/releases/latest).
 2. Open it on the phone and allow your browser or file manager to install unknown
    apps when Android asks. This can be switched back off afterwards.
 3. Play Protect may warn that the app did not come from Google Play. Verify the
    fingerprint below, then install anyway.
-4. Open Guardian, set a parent PIN, and grant the checks you want: Usage access,
-   Accessibility, the local VPN, notifications, and Device Admin for uninstall
-   protection. Each one is explained in the app before the system screen opens.
+4. If installing over an earlier build, open Guardian once after the update and
+   confirm Android no longer lists Guardian as a Device Admin, then uninstall
+   normally. On a fresh install, grant the checks you want: Usage access,
+   Accessibility, the local VPN, and notifications. Uninstall protection is
+   temporarily disabled in 1.0.3, so Device Admin is not requested.
 
 The APK is signed with the release key. It updates in place over any build signed
 with the same key and keeps the PIN, rules, and usage data; a build signed with a
 different key cannot be installed over it.
 
 ```
-SHA-256  a16291a223c2b180635f24560c855ebdfc2fe161e1a805a05e68ffeeb15facf2
+SHA-256  dd407c64704a67abe46a7804b6931db4f0549e4c50148201c7832607b259fc58
 Signer   CN=Guardian, O=NorDev, C=SO
 Cert     BB:8E:AA:B0:27:F9:29:FA:B4:1B:B1:86:B0:4D:29:58:07:62:8D:CE:4E:E4:B6:50:75:1C:8C:F5:D9:77:A2:69
 ```
