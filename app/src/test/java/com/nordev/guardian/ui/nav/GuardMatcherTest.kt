@@ -274,4 +274,112 @@ class GuardMatcherTest {
         )
         assertNull(GuardMatcher.kindFor("com.android.settings", null))
     }
+
+    @Test
+    fun samsungVpnNavigationAndProfileScreensAreGuarded() {
+        listOf(
+            "com.samsung.android.settings.connections.SecVpnSettingsActivity",
+            "com.samsung.android.settings.vpn.VpnProfileActivity",
+            "com.samsung.android.settings.vpn.VpnDeleteConfirmDialog",
+            "com.android.settings.vpn2.AppManagementFragment",
+            "com.android.settings.Settings\$VpnSettingsActivity",
+        ).forEach { className ->
+            assertEquals(
+                className,
+                GuardKind.WebFilterSettings,
+                GuardMatcher.kindFor("com.samsung.android.settings", className)
+                    ?: GuardMatcher.kindFor("com.android.settings", className),
+            )
+        }
+    }
+
+    @Test
+    fun samsungVpnAppManagementContainerInheritsVpnContext() {
+        assertEquals(
+            GuardKind.WebFilterSettings,
+            GuardMatcher.kindFor(
+                "com.samsung.android.settings",
+                "com.samsung.android.settings.applications.AppManagementActivity",
+                context = GuardKind.WebFilterSettings,
+            ),
+        )
+        assertTrue(
+            GuardMatcher.isContainer(
+                "com.samsung.android.settings.applications.AppManagementActivity",
+            ),
+        )
+        assertNull(
+            GuardMatcher.kindFor(
+                "com.samsung.android.settings",
+                "com.samsung.android.settings.applications.AppManagementActivity",
+            ),
+        )
+    }
+
+    @Test
+    fun dialogActivitiesInheritVpnContext() {
+        assertEquals(
+            GuardKind.WebFilterSettings,
+            GuardMatcher.kindFor(
+                "com.samsung.android.settings",
+                "com.samsung.android.settings.widget.SecAlertDialogActivity",
+                context = GuardKind.WebFilterSettings,
+            ),
+        )
+        assertTrue(
+            GuardMatcher.isContainer(
+                "com.samsung.android.settings.widget.SecAlertDialogActivity",
+            ),
+        )
+    }
+
+    @Test
+    fun historyResolvesSamsungVpnProfileSubSettings() {
+        val lookup = GuardMatcher.contextFromHistory(
+            packageName = "com.samsung.android.settings",
+            currentClassName = "com.android.settings.SubSettings",
+            recent = listOf(
+                ActivityResume(
+                    "com.samsung.android.settings",
+                    "com.samsung.android.settings.connections.SecVpnSettingsActivity",
+                ),
+                ActivityResume("com.android.settings", "com.android.settings.SubSettings"),
+            ),
+        )
+        assertTrue(lookup.decided)
+        assertEquals(GuardKind.WebFilterSettings, lookup.kind)
+    }
+
+    @Test
+    fun unrelatedSamsungSettingsAreNotGuarded() {
+        assertNull(
+            GuardMatcher.kindFor(
+                "com.samsung.android.settings",
+                "com.samsung.android.settings.connections.WifiSettingsActivity",
+            ),
+        )
+        assertNull(
+            GuardMatcher.kindFor(
+                "com.samsung.android.settings",
+                "com.samsung.android.settings.applications.AppManagementActivity",
+            ),
+        )
+    }
+
+    @Test
+    fun historyResolvesSubSettingsAcrossSettingsPackages() {
+        val lookup = GuardMatcher.contextFromHistory(
+            packageName = "com.android.settings",
+            currentClassName = "com.android.settings.SubSettings",
+            recent = listOf(
+                ActivityResume(
+                    "com.samsung.android.settings",
+                    "com.samsung.android.settings.connections.SecVpnSettingsActivity",
+                ),
+                ActivityResume("com.android.settings", "com.android.settings.SubSettings"),
+            ),
+        )
+        assertTrue(lookup.decided)
+        assertEquals(GuardKind.WebFilterSettings, lookup.kind)
+    }
 }

@@ -56,7 +56,7 @@
 
     <!-- System settings guard -->
     <string name="guard_web_title">Website filter is protected</string>
-    <string name="guard_web_body">Enter your parent PIN to change the phone\'s VPN settings. Turning the VPN off stops the website filter.</string>
+    <string name="guard_web_body">Enter your parent PIN to change the phone\'s VPN settings. Turning the VPN off or forgetting its profile stops the website filter.</string>
     <string name="guard_pin_label">Parent PIN</string>
     <string name="guard_unlock">Unlock settings</string>
     <string name="guard_go_home">Go home</string>
@@ -261,9 +261,17 @@
     <string name="filter_notification_text">Filtering website names through CleanBrowsing</string>
     <string name="filter_session_name">Guardian website filter</string>
     <string name="alert_channel_name">Protection alerts</string>
-    <string name="alert_channel_description">Tells the parent when the website filter is stopped outside Guardian.</string>
+    <string name="alert_channel_description">Tells the parent when the website filter stops, is restored, or needs approval.</string>
     <string name="alert_filter_revoked_title">Website filter was turned off</string>
-    <string name="alert_filter_revoked_body">Someone turned off Guardian\'s filter outside the app. Open Guardian to check protection and turn it back on.</string>
+    <string name="alert_filter_revoked_body">Someone changed the VPN outside Guardian. Guardian is trying to restore the filter.</string>
+    <string name="alert_filter_restored_title">Website filter restored</string>
+    <string name="alert_filter_restored_body">Guardian recreated the VPN connection and CleanBrowsing filtering is back on. No parent action is needed.</string>
+    <string name="alert_filter_needs_consent_title">Website filter needs parent approval</string>
+    <string name="alert_filter_needs_consent_body">Android removed Guardian\'s VPN access and now asks for approval. Open Guardian and allow VPN access to turn the filter back on. Websites are not filtered until then.</string>
+    <string name="alert_filter_another_vpn_title">Website filter could not be restored</string>
+    <string name="alert_filter_another_vpn_body">Another VPN is on, so Guardian\'s filter cannot run. Turn off the other VPN, then open Guardian to restore filtering.</string>
+    <string name="alert_filter_failed_title">Website filter could not be restored</string>
+    <string name="alert_filter_failed_body">Guardian could not turn the VPN filter back on. Open Guardian to check protection and turn the filter on.</string>
     <string name="web_lockdown_setup_title">Make the filter harder to turn off</string>
     <string name="web_lockdown_setup_body">Open VPN settings once and turn on Always-on VPN for Guardian and Block connections without VPN. Android does not let Guardian turn these on without Device Owner. When they are on, websites stop loading if the filter stops.</string>
     <string name="web_filter_off_title">Website filter is off</string>

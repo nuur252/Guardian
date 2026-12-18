@@ -11,8 +11,8 @@ object GuardMatcher {
     private const val SUBSETTINGS_CLASS = "com.android.settings.SubSettings"
 
     // A resume of a generic Settings container (the VPN gear opens SubSettings)
-    // or of an appcompat dialog carries no screen identity in the event itself.
-    // The service resolves those from the last non-container Settings screen.
+    // or of a dialog carries no screen identity in the event itself. The service
+    // resolves those from the last non-container Settings screen.
     fun kindFor(
         packageName: String,
         className: String?,
@@ -23,12 +23,13 @@ object GuardMatcher {
         return when {
             isSubSettings(className) -> context
             isDialog(className) -> context
+            isAppManagement(className) -> context
             else -> null
         }
     }
 
     fun isContainer(className: String?): Boolean =
-        isSubSettings(className) || isDialog(className)
+        isSubSettings(className) || isDialog(className) || isAppManagement(className)
 
     private fun isSubSettings(className: String?): Boolean =
         className == SUBSETTINGS_CLASS || className?.startsWith("$SUBSETTINGS_CLASS$") == true
@@ -36,17 +37,28 @@ object GuardMatcher {
     private fun isDialog(className: String?): Boolean =
         className == "androidx.appcompat.app.AlertDialog" ||
             className == "android.app.AlertDialog" ||
-            className?.endsWith("AlertDialog") == true
+            className?.endsWith("AlertDialog") == true ||
+            className?.endsWith("DialogActivity") == true
+
+    // Samsung and AOSP differ in how the app profile page is hosted. AOSP uses
+    // vpn2.AppManagementFragment inside SubSettings (already guarded by the VPN
+    // class check); Samsung wraps it in an AppManagement activity. These carry
+    // no VPN word in the class name, so they inherit the prior VPN context.
+    private fun isAppManagement(className: String?): Boolean =
+        className?.endsWith("AppManagementActivity") == true ||
+            className?.endsWith(".AppManagement") == true
 
     private fun isAdminAdd(className: String): Boolean =
         className.endsWith("DeviceAdminAdd") || className == SAMSUNG_DEVICE_ADMIN_CLASS
+
+    private fun isVpn(className: String): Boolean =
+        className.contains("vpn", ignoreCase = true)
 
     private fun directKind(className: String): GuardKind? = when {
         isAdminAdd(className) ||
             className.endsWith("DeviceAdminSettingsActivity") ->
             GuardKind.AdminProtection
-        className.endsWith("VpnSettingsActivity") -> GuardKind.WebFilterSettings
-        className.endsWith(".VpnSettings") -> GuardKind.WebFilterSettings
+        isVpn(className) -> GuardKind.WebFilterSettings
         className.endsWith("AccessibilitySettingsActivity") ||
             className.endsWith(".AccessibilitySettings") ->
             GuardKind.AccessibilitySettings
@@ -67,7 +79,9 @@ object GuardMatcher {
     ): ContextLookup {
         val skipTransientAdmin = isSubSettings(currentClassName)
         for (activity in recent.asReversed()) {
-            if (activity.packageName != packageName) continue
+            // Both Settings packages belong to the same system Settings suite;
+            // Samsung can move between them while opening a container.
+            if (activity.packageName !in SETTINGS_PACKAGES) continue
             val className = activity.className
             if (isContainer(className)) continue
             val kind = directKind(className)

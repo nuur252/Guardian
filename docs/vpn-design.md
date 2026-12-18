@@ -84,10 +84,10 @@ sleeps in the kernel until a packet arrives.
 
 Empty reads still happen for a moment while the system attaches packets to a
 freshly built interface. The loop tolerates twenty of them at 100 ms each, then
-treats the descriptor as gone, logs `reader ended`, and stops the service. A
-dead reader with the switch still on would otherwise show a green "on" state
-that blocks nothing, so the loop calls `stopFilter()` on the way out and the Web
-tab reports Stopped until the next start.
+treats the descriptor as gone, logs `reader ended`, and reports a lost tunnel
+through `handleLoss(TAMPER_TUNNEL_LOST)`. A dead reader with the switch still
+on would otherwise show a green "on" state that blocks nothing, so it enters the
+same verified recovery path as a system revocation.
 
 Measured on the SM-A155F before the fix: thread `guardian-dns-reader` at 100 %
 CPU, 21 minutes of CPU in 24 minutes of wall time, Guardian uid at 18.7 mAh of
@@ -127,28 +127,66 @@ itself. With no tunnel there is no notification: the Web tab's off card is the
 only "off" signal, not a lingering foreground notification.
 
 `BootReceiver` restores the other direction. The stored switch is a promise, so
-on `BOOT_COMPLETED` and on `MY_PACKAGE_REPLACED` it starts the filter again, but
-only when the switch is still on and `VpnService.prepare()` returns null. If the
-parent revoked VPN consent in system settings, the receiver does nothing and the
-Web tab's problem state stays honest instead of asking for consent from the
-background. Verified on the SM-A155F: `GuardianBoot: filter restored` after an
-`adb install -r` and again after `adb shell reboot`.
+on `BOOT_COMPLETED` and on `MY_PACKAGE_REPLACED` it runs the same verified
+recovery path. If the switch is still on and `VpnService.prepare()` returns
+null, the tunnel is started and checked against the system's VPN networks. If
+the parent revoked VPN consent in system settings, the parent gets a
+"needs approval" alert (at most once per six-hour watch window) instead of
+Guardian asking for consent from the background. Verified on the SM-A155F
+before this change: after an `adb install -r` and again after an
+`adb shell reboot`, the filter started again; the new verified path still needs
+real-device verification.
 
 ## System settings guard
 
 While the filter is on, the accessibility service also watches for the system
-VPN settings screen. It matches package and class only:
-`com.android.settings.Settings$VpnSettingsActivity` on the SM-A155F, plus the
-AOSP `VpnSettings` fragment suffix. The gear on a VPN row opens a generic
-`com.android.settings.SubSettings` screen, so the service carries the last
-handled Settings screen class as context; after a reconnect it resolves that
-context from recent resumed activity class names in `UsageStatsManager`. No
-screen text is read, and unrelated Settings subpages are not gated. A transient
+VPN settings screen. It matches package and class only. Any Settings package
+class whose name contains `VPN`/`Vpn` is covered, which includes
+`com.android.settings.Settings$VpnSettingsActivity` on the SM-A155F, AOSP
+`vpn2.VpnSettings` and `vpn2.AppManagementFragment`, and Samsung VPN/profile
+classes. The gear on a VPN row opens a generic `SubSettings`, dialog, or
+Samsung `AppManagement` container, so the service carries the last handled
+Settings screen class as context; after a reconnect it resolves that context
+from recent resumed activity class names in `UsageStatsManager`. No screen
+text is read, and unrelated Settings subpages are not gated. A transient
 Device Admin screen seen in that history is ignored when resolving SubSettings.
-The guard host asks for the parent PIN; a correct PIN grants 60 seconds, then
-the guard returns. Back is ignored and Home works. This is a best-effort layer,
-not a system lock: Quick Settings can still disconnect the VPN, and the guard
-needs Accessibility. The Web help card states both limits.
+The guard host asks for the parent PIN before the screen or its Forget VPN
+confirmation can be used; a correct PIN grants 60 seconds, then the guard
+returns. Back is ignored and Home works. This is a best-effort layer, not a
+system lock: Quick Settings can still disconnect the VPN, and the guard needs
+Accessibility. The Web help card states both limits.
+
+## Loss detection and recovery
+
+`DnsFilterVpnService` reports a loss once per established tunnel from three
+paths: `onRevoke()`, the reader exiting on a dead descriptor, and a
+`ConnectivityManager` VPN-transport network callback. The callback waits briefly
+for Wi-Fi/mobile handovers and re-checks the system tunnel state first. A loss
+that follows a recently unlocked Settings screen is treated as the parent's
+authorized change and is not fought.
+
+Otherwise `FilterRecovery` records the tamper, posts a parent alert, and
+attempts restoration without asking for the Parent PIN. It first reads the real
+system state through `WebFilterStatusReader`:
+
+- Active tunnel with Guardian's addresses: nothing to do.
+- Consent already held (`VpnService.prepare()` returns null): start the service
+  and poll the system VPN networks plus the service state for up to 8 seconds.
+  The alert changes to "Website filter restored" only after that verification.
+- Consent withdrawn or profile deleted without consent: Android requires new
+  approval; the alert says "Website filter needs parent approval" instead of
+  claiming the filter is back.
+- Another VPN active: the alert reports that Guardian's filter cannot run.
+- Timeout or failed start: the alert reports that restoration failed.
+
+The 15-minute watchdog uses the same verified recovery path and gates repeated
+failure/approval alerts to once per six hours. Boot and package-replacement
+restoration use it too, without posting a routine "restored" notice. Recovery
+after reboot therefore has to pass the same system-tunnel check; if the parent
+turned the stored switch off, recovery aborts silently even if it was mid-check.
+Android force-stop blocks background recovery until the app is opened again or
+the phone is restarted; this is an OS limit, not bypassed. When the app is
+opened, its existing resume check starts the filter again if consent remains.
 
 ## What this cannot do
 

@@ -6,6 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.util.Log
@@ -13,9 +17,10 @@ import com.nordev.guardian.BuildConfig
 import com.nordev.guardian.MainActivity
 import com.nordev.guardian.R
 import com.nordev.guardian.data.prefs.PolicyRepository
-import com.nordev.guardian.data.prefs.SettingsRepository
 import com.nordev.guardian.data.web.BlocklistRepository
 import com.nordev.guardian.data.web.UpstreamHealth
+import com.nordev.guardian.data.web.WebFilterStatus
+import com.nordev.guardian.data.web.WebFilterStatusReader
 import com.nordev.guardian.domain.web.DomainMatcher
 import com.nordev.guardian.service.dns.DnsMessage
 import com.nordev.guardian.service.dns.DnsQuestion
@@ -62,9 +67,17 @@ class DnsFilterVpnService : VpnService() {
     @Volatile
     private var policyEnabled = true
 
+    // A loss is reported once per established tunnel. onRevoke, the reader
+    // exiting, and the network callback can all notice the same loss.
+    @Volatile
+    private var lossReported = false
+
+    private var vpnLossCallback: ConnectivityManager.NetworkCallback? = null
+
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        registerVpnLossCallback()
         FilterWatchJobService.schedule(this)
         adultMatcher = BlocklistRepository(this).adultList().matcher
         val policyRepository = PolicyRepository(this)
@@ -101,6 +114,7 @@ class DnsFilterVpnService : VpnService() {
             tunnel = descriptor
             output = FileOutputStream(descriptor.fileDescriptor)
             running = true
+            lossReported = false
             reader = Thread({ readLoop(descriptor) }, "guardian-dns-reader").apply { start() }
             if (BuildConfig.DEBUG) Log.d(TAG, "filter up")
             // Probe once at start so the Web tab can report an unreachable
@@ -116,26 +130,29 @@ class DnsFilterVpnService : VpnService() {
     }
 
     override fun onRevoke() {
-        // A parent who just passed the Settings guard is making an authorized
-        // change. Otherwise record the tamper, tell the parent, then try a
-        // recovery if the system still allows one.
+        handleLoss(TAMPER_VPN_REVOKED)
+    }
+
+    // A parent who just passed the Settings guard is making an authorized
+    // change, so stop without fighting the change. Any other loss closes the
+    // tunnel, records the tamper and notification in FilterRecovery, and tries
+    // to bring the filter back as soon as Android allows it. Recovery itself
+    // does not need the Parent PIN.
+    @Synchronized
+    private fun handleLoss(reason: String) {
+        if (lossReported) return
+        lossReported = true
         val authorized = GuardState.wasRecentlyUnlocked()
         stopFilter()
         if (authorized) return
+        val app = applicationContext
         recoveryScope.launch {
-            val app = applicationContext
-            runCatching {
-                val settings = SettingsRepository(app)
-                settings.recordTamper(TAMPER_VPN_REVOKED)
-                settings.markWatchAlert()
-                FilterAlertNotifier.notifyRevoked(app)
-            }
-            delay(RECOVERY_DELAY_MILLIS)
-            runCatching {
-                val enabled = PolicyRepository(app).webFilter.first().enabled
-                if (!enabled || isRunning()) return@runCatching
-                if (VpnService.prepare(app) == null) start(app)
-            }
+            FilterRecovery.recover(
+                context = app,
+                reason = reason,
+                startDelayMillis = RECOVERY_DELAY_MILLIS,
+                announce = true,
+            )
         }
     }
 
@@ -159,7 +176,44 @@ class DnsFilterVpnService : VpnService() {
         reader = null
     }
 
+    private fun registerVpnLossCallback() {
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onLost(network: Network) {
+                if (!running || lossReported) return
+                recoveryScope.launch {
+                    // Let a Wi-Fi/mobile handover settle before deciding that
+                    // Guardian's own tunnel actually disappeared.
+                    delay(LOSS_SETTLE_MILLIS)
+                    if (!running || lossReported) return@launch
+                    val app = applicationContext
+                    val enabled = runCatching {
+                        PolicyRepository(app).webFilter.first().enabled
+                    }.getOrDefault(false)
+                    if (!enabled) return@launch
+                    val status = runCatching {
+                        WebFilterStatusReader(app).read(true)
+                    }.getOrNull()
+                    if (status != WebFilterStatus.On) {
+                        handleLoss(TAMPER_TUNNEL_LOST)
+                    }
+                }
+            }
+        }
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+            .build()
+        runCatching { manager.registerNetworkCallback(request, callback) }
+            .onSuccess { vpnLossCallback = callback }
+    }
+
     override fun onDestroy() {
+        vpnLossCallback?.let { callback ->
+            runCatching {
+                getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
+            }
+        }
+        vpnLossCallback = null
         closeTunnel()
         dot.close()
         forwarder.shutdownNow()
@@ -230,9 +284,9 @@ class DnsFilterVpnService : VpnService() {
             dispatch(packet, question)
         }
         // The reader is the filter. A dead reader with the switch still on would
-        // promise protection that is not there, so stop the tunnel and let the
-        // Web tab report Stopped until the next start.
-        if (running) stopFilter()
+        // promise protection that is not there, so treat it as a lost tunnel
+        // and let the shared recovery path try to restore it.
+        if (running) handleLoss(TAMPER_TUNNEL_LOST)
     }
 
     private fun dispatch(packet: UdpPacket, question: DnsQuestion) {
@@ -314,8 +368,10 @@ class DnsFilterVpnService : VpnService() {
         private const val UDP_HEADER = 8
         private const val MAX_PACKET = 32767
         private const val FORWARD_THREADS = 4
-        private const val RECOVERY_DELAY_MILLIS = 1_500L
+        private const val RECOVERY_DELAY_MILLIS = 750L
+        private const val LOSS_SETTLE_MILLIS = 300L
         private const val TAMPER_VPN_REVOKED = "vpn_revoked"
+        private const val TAMPER_TUNNEL_LOST = "tunnel_lost"
         internal const val ADDRESS_V4 = "10.111.222.1"
         private const val DNS_V4 = "10.111.222.2"
         internal const val ADDRESS_V6 = "fd00:1111:2222::1"

@@ -12,17 +12,57 @@ import android.os.Build
 import com.nordev.guardian.MainActivity
 import com.nordev.guardian.R
 
-// Tells the parent that the tunnel was stopped outside Guardian. This is honest
-// detection, not enforcement: it cannot stop the change, only report it.
+enum class FilterAlertKind {
+    Detected,
+    Restored,
+    NeedsConsent,
+    AnotherVpn,
+    Failed,
+}
+
+// Tells the parent when the tunnel is stopped outside Guardian, when recovery
+// succeeds, and when Android requires a new approval. One notification ID is
+// reused so a recovery result replaces the "restoring" notice instead of
+// stacking several alerts.
 object FilterAlertNotifier {
     private const val CHANNEL_ID = "protection_alerts"
     private const val NOTIFICATION_ID = 44
 
-    fun notifyRevoked(context: Context) {
+    fun notifyDetected(context: Context) = notify(context, FilterAlertKind.Detected)
+
+    fun notifyRestored(context: Context) = notify(context, FilterAlertKind.Restored)
+
+    fun notifyNeedsConsent(context: Context) = notify(context, FilterAlertKind.NeedsConsent)
+
+    fun notifyAnotherVpn(context: Context) = notify(context, FilterAlertKind.AnotherVpn)
+
+    fun notifyFailed(context: Context) = notify(context, FilterAlertKind.Failed)
+
+    fun clear(context: Context) {
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+        }
+    }
+
+    fun notify(context: Context, kind: FilterAlertKind) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         createChannel(context, manager)
         if (!canPost(context, manager)) return
-        val body = context.getString(R.string.alert_filter_revoked_body)
+        val titleRes = when (kind) {
+            FilterAlertKind.Detected -> R.string.alert_filter_revoked_title
+            FilterAlertKind.Restored -> R.string.alert_filter_restored_title
+            FilterAlertKind.NeedsConsent -> R.string.alert_filter_needs_consent_title
+            FilterAlertKind.AnotherVpn -> R.string.alert_filter_another_vpn_title
+            FilterAlertKind.Failed -> R.string.alert_filter_failed_title
+        }
+        val bodyRes = when (kind) {
+            FilterAlertKind.Detected -> R.string.alert_filter_revoked_body
+            FilterAlertKind.Restored -> R.string.alert_filter_restored_body
+            FilterAlertKind.NeedsConsent -> R.string.alert_filter_needs_consent_body
+            FilterAlertKind.AnotherVpn -> R.string.alert_filter_another_vpn_body
+            FilterAlertKind.Failed -> R.string.alert_filter_failed_body
+        }
+        val body = context.getString(bodyRes)
         val open = PendingIntent.getActivity(
             context,
             0,
@@ -33,7 +73,7 @@ object FilterAlertNotifier {
         )
         val notification = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_shield)
-            .setContentTitle(context.getString(R.string.alert_filter_revoked_title))
+            .setContentTitle(context.getString(titleRes))
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(open)
