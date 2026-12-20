@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import com.nordev.guardian.data.prefs.ParentPinRepository
+import com.nordev.guardian.ui.nav.GuardKind
 import com.nordev.guardian.ui.nav.GuardState
 import com.nordev.guardian.ui.theme.GuardianTheme
 
@@ -17,6 +18,11 @@ import com.nordev.guardian.ui.theme.GuardianTheme
 class GuardActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The fallback watcher cannot set process-wide guard state before the
+        // activity actually appears: a BAL-blocked start would otherwise leave
+        // a stale guard state behind. It passes the kind with the intent and
+        // the activity arms GuardState only once it really runs.
+        armGuard(intent)
         enableEdgeToEdge()
         onBackPressedDispatcher.addCallback(
             this,
@@ -56,5 +62,35 @@ class GuardActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        armGuard(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        GuardState.setShowing(GuardState.kind != null)
+    }
+
+    override fun onPause() {
+        GuardState.setShowing(false)
+        super.onPause()
+    }
+
+    private fun armGuard(intent: Intent?) {
+        val kind = intent?.getStringExtra(EXTRA_KIND)?.let { name ->
+            runCatching { GuardKind.valueOf(name) }.getOrNull()
+        } ?: return
+        // A fresh intent identifies the screen that is being guarded now. It
+        // also replaces a kind left behind by an older guard that was hidden
+        // with Home or destroyed by the system.
+        GuardState.guard(kind)
+    }
+
+    companion object {
+        const val EXTRA_KIND = "com.nordev.guardian.extra.GUARD_KIND"
     }
 }

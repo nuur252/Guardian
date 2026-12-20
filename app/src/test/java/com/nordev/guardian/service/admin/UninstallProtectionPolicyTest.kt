@@ -1,14 +1,13 @@
 package com.nordev.guardian.service.admin
 
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UninstallProtectionPolicyTest {
-    // Recovery release 1.0.3 intentionally keeps Device Admin off so a phone
-    // with a lost Parent PIN can uninstall Guardian normally. Re-enabling it
-    // requires a new release, not a runtime setting.
+    // Production builds arm the Device Admin guard. The removal path still
+    // turns the admin off after a correct Parent PIN.
     @Test
-    fun recoveryReleaseHasUninstallProtectionDisabled() {
-        assertFalse(UninstallProtectionPolicy.enabled)
+    fun productionReleaseHasUninstallProtectionEnabled() {
+        assertTrue(UninstallProtectionPolicy.enabled)
     }
 }

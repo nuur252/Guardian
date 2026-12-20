@@ -34,8 +34,10 @@ with no account, no Guardian server, and no ads.
 A parent installs Guardian on the child's phone and turns on the checks it needs:
 Usage access for screen time, Accessibility so limits can notice which app is
 open, a local VPN for the website filter, and notifications for the ongoing
-notice. Each one has its own explanation inside the app before the system screen
-opens, and each one can be turned off again in Android settings.
+notice. Device Admin adds uninstall protection, and Display over other apps lets
+a limited VPN Settings PIN guard work if Accessibility is ever turned off. Each
+one has its own explanation inside the app before the system screen opens, and
+each one can be turned off again in Android settings.
 
 **What Guardian can see**
 
@@ -51,7 +53,10 @@ location.
 - Apps and browsers that use their own encrypted DNS, or connect to a hardcoded IP
   address, can bypass a DNS filter. Guardian does not inspect HTTPS and cannot see
   page content.
-- Android's Quick Settings can turn the VPN off without the app's guard.
+- Android's Quick Settings can turn the VPN off without the app's guard. When
+  Accessibility is off, the limited PIN fallback needs Usage access and Display
+  over other apps, and direct links into generic Settings containers may not be
+  recognized.
 - The filter needs network access to a DNS resolver. When CleanBrowsing cannot be
   reached, lookups fail honestly instead of falling back.
 - No filter is perfect. Guardian does not promise that.
@@ -111,7 +116,7 @@ minutes today. No real app name or real usage appears in any screenshot.
 
 ## Reviewer notes (paste into App access)
 
-Guardian needs four user-granted capabilities before its features are visible.
+Guardian needs these user-granted capabilities before its features are visible.
 The release build can be driven through all of them:
 
 1. On first launch, choose any PIN and store it; the PIN is local to the device.
@@ -122,7 +127,10 @@ The release build can be driven through all of them:
    on.
 5. Notifications: allow when prompted.
 6. Website filter: Web tab → Filter websites → accept the VPN consent dialog.
-7. Device admin is optional and only gates removal; leaving it off still shows
+7. Display over other apps: optional; only lets the limited PIN guard open over
+   VPN settings if Accessibility is turned off. Leaving it off still shows every
+   feature and the Status screen states the weaker protection.
+8. Device admin: optional and only gates removal; leaving it off still shows
    every feature.
 
 A demo video covering the same flow is linked in the Accessibility declaration.

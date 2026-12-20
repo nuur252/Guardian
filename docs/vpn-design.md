@@ -132,10 +132,13 @@ recovery path. If the switch is still on and `VpnService.prepare()` returns
 null, the tunnel is started and checked against the system's VPN networks. If
 the parent revoked VPN consent in system settings, the parent gets a
 "needs approval" alert (at most once per six-hour watch window) instead of
-Guardian asking for consent from the background. Verified on the SM-A155F
-before this change: after an `adb install -r` and again after an
-`adb shell reboot`, the filter started again; the new verified path still needs
-real-device verification.
+Guardian asking for consent from the background. In-place updates were
+re-checked on the SM-A155F with 1.0.4: `adb install -r` preserved app data,
+Device Admin, VPN consent, and `tun0`, and the restarted tunnel cleared stale
+filter alerts. The reboot path itself was not re-run during the 1.0.4 hardening
+pass because the phone's lock credential was not available to the test harness;
+the `BOOT_COMPLETED` code is unchanged from the earlier verified run recorded in
+`plan.md`.
 
 ## System settings guard
 
@@ -150,20 +153,68 @@ Settings screen class as context; after a reconnect it resolves that context
 from recent resumed activity class names in `UsageStatsManager`. No screen
 text is read, and unrelated Settings subpages are not gated. A transient
 Device Admin screen seen in that history is ignored when resolving SubSettings.
-The guard host asks for the parent PIN before the screen or its Forget VPN
-confirmation can be used; a correct PIN grants 60 seconds, then the guard
-returns. Back is ignored and Home works. This is a best-effort layer, not a
-system lock: Quick Settings can still disconnect the VPN, and the guard needs
-Accessibility. The Web help card states both limits.
+
+The guard host is `GuardActivity`, with its own empty-affinity task excluded
+from recents. Both Accessibility and fallback starts pass `EXTRA_KIND`; the
+activity arms `GuardState` only once it actually starts, and `GuardState.showing`
+tracks whether the guard is resumed. A stale kind from a guard that was hidden
+with Home or destroyed by the system therefore cannot suppress later fallback
+launches. A correct PIN grants 60 seconds of per-kind grace; a recheck timer
+re-arms the guard when grace expires while the parent is still on the guarded
+screen, and the fallback poller also re-evaluates the latest UsageStats screen.
+Back is ignored and Home works. This is a best-effort layer, not a system lock:
+Quick Settings can still disconnect the VPN. The Web help card states that
+limit.
+
+### Fallback when Accessibility is off
+
+`DnsFilterVpnService` owns a `SettingsGuardMonitor` while the filter is on. It
+registers a Secure-settings observer for the Accessibility grant and posts
+notification id 45 after a short 300 ms debounce when Accessibility is turned
+off. The
+notification has two truthful forms: when Usage access and Display over other
+apps are granted it says a limited fallback still asks for the PIN on VPN
+settings; when either grant is missing it says VPN settings can be changed
+without the PIN. Id 45 is cleared when Accessibility returns or the service
+stops.
+
+While Accessibility is off, the screen is on, the device is unlocked, and Usage
+access is granted, the monitor polls `UsageStatsManager` about every 200 ms via
+`SettingsUsageWatcher`. The watcher mirrors `GuardMatcher`'s package/class and
+context rules, including the `SubSettings`/`AppManagement` history lookup. It
+never reads screen text. When a guarded Settings screen appears and no grace is
+active, the service starts `GuardActivity` with the fallback kind; Android
+allows that background start because the app holds the Display over other apps
+app-op. If that grant is revoked, the background start is blocked, no guard
+appears, and id 45 plus the Status screen switch to the unprotected copy. If
+the filter is off or force-stopped, the monitor is not running, so the fallback
+is not available.
+
+Verified on the SM-A155F on 20 December 2026 with Accessibility off, Usage
+access and Display over other apps allowed: opening VPN settings raised
+"Website filter is protected"; wrong PIN was rejected; the correct PIN granted
+60 seconds and unlocked; after 65 seconds the guard returned over VPN settings
+and over the VPN profile `SubSettings` page; a tap on the VPN row gear while
+the guard was shown stayed blocked. Revoking Display over other apps changed
+notification id 45 to the unprotected copy and blocked the fallback launch;
+restoring it relaunched the guard and changed id 45 back to the limited
+fallback copy. Re-enabling Accessibility cleared id 45.
 
 ## Loss detection and recovery
 
 `DnsFilterVpnService` reports a loss once per established tunnel from three
 paths: `onRevoke()`, the reader exiting on a dead descriptor, and a
 `ConnectivityManager` VPN-transport network callback. The callback waits briefly
-for Wi-Fi/mobile handovers and re-checks the system tunnel state first. A loss
-that follows a recently unlocked Settings screen is treated as the parent's
-authorized change and is not fought.
+for Wi-Fi/mobile handovers and re-checks the system tunnel state first. There is
+no "recently unlocked" suppression: PIN grace lets the parent make a change, but
+any loss outside the app's own off switch is still reported and recovered. The
+only authorized off is the in-app filter switch, which sends `ACTION_STOP`.
+Deleting the VPN profile after unlocking VPN settings removes the tunnel and
+withdraws VPN consent; recovery reports "Website filter needs parent approval"
+instead of claiming the filter is back. Verified on the SM-A155F: deleting the
+profile within PIN grace removed `tun0` and posted notification id 44; opening
+that alert, entering the PIN, and approving VPN consent again restored `tun0`
+and id 43. Starting a tunnel clears any stale id 44 alert.
 
 Otherwise `FilterRecovery` records the tamper, posts a parent alert, and
 attempts restoration without asking for the Parent PIN. It first reads the real
@@ -196,9 +247,20 @@ opened, its existing resume check starts the filter again if consent remains.
 - Hardcoded IP addresses never ask DNS and are not blocked.
 - A custom app with its own network stack can do the same.
 - Android Quick Settings can disconnect the VPN without passing the settings
-  guard. Guardian cannot password-lock that system control.
-- With Accessibility off, the VPN settings guard is not active. The OS still
-  shows the weaker state on the status screen.
+  guard. Guardian cannot password-lock that system control. Other unguardable
+  routes include `adb`/developer tools on a debuggable build, system force-stop,
+  safe mode, OS recovery, and a match miss on an OEM-renamed Settings class.
+- The guard matches known Settings package/class patterns only. A direct deep
+  link into a generic `SubSettings` or `AppManagement` container with no prior
+  VPN Settings context in recent activity history is not recognized. Another
+  app that holds the VPN permission can take over the tunnel; Guardian reports
+  "Another VPN is on" rather than stopping it.
+- With Accessibility off, only the limited UsageStats fallback remains, and only
+  while the filter service is running with Usage access and Display over other
+  apps granted. Without both grants, or when the overlay app-op is revoked,
+  background activity starts are blocked and VPN settings can be changed
+  without the PIN; notification id 45 and the Status screen say so. Turning
+  Accessibility back on restores the full guard and clears id 45.
 - A network that blocks or breaks port 853 stops name resolution while the
   filter is on. That is deliberate: falling back to the phone's resolver would
   remove the filter without telling the parent.
@@ -213,6 +275,9 @@ opened, its existing resume check starts the filter again if consent remains.
 | --- | --- | --- |
 | Filter off by parent | stored switch | off card, limits keep working |
 | VPN revoked or stopped | service destroyed, `prepare()` non-null | problem card, Fix filter |
+| VPN profile deleted after PIN grace | VPN loss, consent withdrawn | id 44 "needs parent approval", consent path restores and clears id 44 |
 | Another VPN active | VPN network not ours | problem card, Open VPN settings |
 | CleanBrowsing unreachable (no network, port 853 blocked, certificate failure) | DoT connect, handshake, or read failure, probe failure | SERVFAIL answers and the Web tab replaces the green card with "CleanBrowsing is not reachable" |
+| Accessibility off, fallback grants present | Access checker + monitor | Status Attention (`WebAccessibility`); id 45 says limited fallback still asks PIN on VPN settings |
+| Accessibility off, fallback grants missing or revoked | Access checker + monitor | Status Attention (`WebAccessibilityNoFallback`); id 45 says VPN settings can be changed without the PIN |
 | Service killed by the system | foreground notification gone | status re-checks on resume |

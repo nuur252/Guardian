@@ -1,11 +1,13 @@
 package com.nordev.guardian.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.PowerManager
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
@@ -15,7 +17,6 @@ import com.nordev.guardian.data.prefs.SettingsRepository
 import com.nordev.guardian.domain.block.AccessDecision
 import com.nordev.guardian.domain.block.AlwaysAllowed
 import com.nordev.guardian.domain.block.PolicySnapshot
-import com.nordev.guardian.service.admin.GuardianProtection
 import com.nordev.guardian.service.admin.UninstallProtectionPolicy
 import com.nordev.guardian.ui.block.BlockActivity
 import com.nordev.guardian.ui.guard.GuardActivity
@@ -27,6 +28,7 @@ import com.nordev.guardian.ui.nav.GuardState
 import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -52,6 +54,16 @@ class GuardianAccessibilityService : AccessibilityService() {
     // or after another Settings screen took over.
     @Volatile
     private var lastWindowPackage: String? = null
+
+    // The last non-keyboard screen, used to re-arm the guard when the
+    // 60-second grace expires while the parent is still on that screen.
+    @Volatile
+    private var lastContentPackage: String? = null
+
+    @Volatile
+    private var lastContentClass: String? = null
+
+    private var graceRecheck: Job? = null
 
     @Volatile
     private var settingsEventSeq: Long = 0L
@@ -97,7 +109,6 @@ class GuardianAccessibilityService : AccessibilityService() {
     // Guardian.
     override fun onCreate() {
         super.onCreate()
-        GuardianProtection.enforceBuildPolicy(applicationContext)
         val repository = PolicyRepository(this)
         scope.launch {
             repository.snapshot.collect { sharedPolicy = it }
@@ -123,20 +134,23 @@ class GuardianAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        GuardianProtection.enforceBuildPolicy(applicationContext)
         instance = this
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val packageName = event.packageName?.toString() ?: return
+        val className = event.className?.toString()
         lastWindowPackage = packageName
+        if (packageName !in keyboardPackages) {
+            lastContentPackage = packageName
+            lastContentClass = className
+        }
         if (packageName in SETTINGS_PACKAGES) settingsEventSeq += 1L
         if (packageName in alwaysAllowed) {
             if (BuildConfig.DEBUG) Log.d(TAG, "skip $packageName")
             return
         }
-        val className = event.className?.toString()
         if (packageName in SETTINGS_PACKAGES && GuardMatcher.isContainer(className)) {
             // Samsung shows SecDeviceAdminAdd as an appcompat dialog, so the
             // event class is androidx.appcompat.app.AlertDialog and the
@@ -161,13 +175,13 @@ class GuardianAccessibilityService : AccessibilityService() {
                 }
                 val kind = guardKindFor(packageName, className, context) ?: return@launch
                 settingsContext = kind
-                raiseGuard(kind, className)
+                raiseGuard(kind, packageName, className)
             }
         } else {
             val guardKind = guardKindFor(packageName, className, settingsContext)
             if (guardKind != null) {
                 if (packageName in SETTINGS_PACKAGES) settingsContext = guardKind
-                if (raiseGuard(guardKind, className)) return
+                if (raiseGuard(guardKind, packageName, className)) return
             } else if (packageName in SETTINGS_PACKAGES) {
                 settingsContext = null
             }
@@ -191,25 +205,63 @@ class GuardianAccessibilityService : AccessibilityService() {
     // Arming depends on the parent's intent, not on the screen: a guard fires
     // only while the matching protection is on, and a correct PIN grants grace
     // so the parent can finish the change they started.
-    private fun raiseGuard(kind: GuardKind, className: String?): Boolean {
-        val applies = when (kind) {
-            GuardKind.WebFilterSettings -> webFilterEnabled
-            GuardKind.AdminProtection ->
-                UninstallProtectionPolicy.enabled && uninstallProtectionWanted
-            GuardKind.AccessibilitySettings ->
-                webFilterEnabled || (UninstallProtectionPolicy.enabled && uninstallProtectionWanted)
+    private fun raiseGuard(
+        kind: GuardKind,
+        packageName: String,
+        className: String?,
+    ): Boolean {
+        val applies = GuardPolicy.applies(
+            kind = kind,
+            webFilterEnabled = webFilterEnabled,
+            uninstallProtectionEnabled = UninstallProtectionPolicy.enabled,
+            uninstallProtectionWanted = uninstallProtectionWanted,
+        )
+        if (!applies) return false
+        if (GuardState.inGrace(kind)) {
+            // The parent is still inside the 60-second window. Check again when
+            // it expires so walking away on this screen does not leave it open.
+            scheduleGraceRecheck(kind, packageName, className)
+            return false
         }
-        if (!applies || GuardState.inGrace(kind)) return false
         if (BuildConfig.DEBUG) Log.d(TAG, "guard $kind $className")
         GuardState.guard(kind)
         runCatching {
             startActivity(
-                Intent(this, GuardActivity::class.java).addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                ),
+                Intent(this, GuardActivity::class.java)
+                    .putExtra(GuardActivity.EXTRA_KIND, kind.name)
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                    ),
             )
         }
         return true
+    }
+
+    private fun scheduleGraceRecheck(
+        kind: GuardKind,
+        packageName: String,
+        className: String?,
+    ) {
+        val remaining = GuardState.graceRemainingMillis(kind)
+        if (remaining <= 0L) return
+        graceRecheck?.cancel()
+        graceRecheck = scope.launch {
+            delay(remaining + GRACE_RECHECK_MARGIN_MILLIS)
+            if (!canShowGuardNow()) return@launch
+            if (GuardState.inGrace(kind) || GuardState.kind != null) return@launch
+            if (lastContentPackage != packageName || lastContentClass != className) {
+                return@launch
+            }
+            val resolved = GuardMatcher.kindFor(packageName, className, settingsContext)
+            if (resolved != kind) return@launch
+            raiseGuard(kind, packageName, className)
+        }
+    }
+
+    private fun canShowGuardNow(): Boolean {
+        val power = getSystemService(PowerManager::class.java)
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        return power?.isInteractive == true && keyguard?.isKeyguardLocked != true
     }
 
     private fun recentResumedActivities(): List<ActivityResume> {
@@ -258,6 +310,7 @@ class GuardianAccessibilityService : AccessibilityService() {
         private const val MILLIS_PER_DAY = 86_400_000L
         private const val SETTINGS_CLASS_DELAY_MS = 300L
         private const val SETTINGS_LOOKBACK_MS = 120_000L
+        private const val GRACE_RECHECK_MARGIN_MILLIS = 150L
         private const val TAG = "Guardian"
         private const val SETTINGS_PACKAGE = "com.android.settings"
         private val SETTINGS_PACKAGES = setOf(SETTINGS_PACKAGE, "com.samsung.android.settings")

@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Accessibility
 import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Timelapse
 import androidx.compose.material.icons.outlined.VpnKey
@@ -52,6 +53,7 @@ import com.nordev.guardian.R
 import com.nordev.guardian.data.permissions.AccessibilityAccessChecker
 import com.nordev.guardian.data.permissions.DeviceAdminAccessChecker
 import com.nordev.guardian.data.permissions.NotificationAccessChecker
+import com.nordev.guardian.data.permissions.OverlayAccessChecker
 import com.nordev.guardian.data.permissions.UsageAccessChecker
 import com.nordev.guardian.data.permissions.VpnAccessChecker
 import com.nordev.guardian.data.prefs.SettingsRepository
@@ -65,6 +67,7 @@ fun PermissionsScreen(
     onOpenUsageSettings: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
     onOpenVpnSettings: () -> Unit,
     onOpenDeviceAdminSettings: () -> Unit,
     requestNotifications: Boolean,
@@ -76,17 +79,20 @@ fun PermissionsScreen(
     val usageChecker = remember(context) { UsageAccessChecker(context) }
     val notificationChecker = remember(context) { NotificationAccessChecker(context) }
     val accessibilityChecker = remember(context) { AccessibilityAccessChecker(context) }
+    val overlayChecker = remember(context) { OverlayAccessChecker(context) }
     val vpnChecker = remember(context) { VpnAccessChecker(context) }
     val deviceAdminChecker = remember(context) { DeviceAdminAccessChecker(context) }
     val settings = remember(context) { SettingsRepository(context) }
     var usageGranted by remember { mutableStateOf(usageChecker.isGranted()) }
     var notificationsGranted by remember { mutableStateOf(notificationChecker.isGranted()) }
     var accessibilityGranted by remember { mutableStateOf(accessibilityChecker.isGranted()) }
+    var overlayGranted by remember { mutableStateOf(overlayChecker.isGranted()) }
     var vpnGranted by remember { mutableStateOf(vpnChecker.isGranted()) }
     var deviceAdminGranted by remember { mutableStateOf(deviceAdminChecker.isGranted()) }
     val usageConsentAt by settings.usageConsentAt.collectAsState(initial = 0L)
     val notificationConsentAt by settings.notificationConsentAt.collectAsState(initial = 0L)
     val accessibilityConsentAt by settings.accessibilityConsentAt.collectAsState(initial = 0L)
+    val overlayConsentAt by settings.overlayConsentAt.collectAsState(initial = 0L)
     val vpnConsentAt by settings.vpnConsentAt.collectAsState(initial = 0L)
     val deviceAdminConsentAt by settings.deviceAdminConsentAt.collectAsState(initial = 0L)
     val notificationLauncher = rememberLauncherForActivityResult(
@@ -111,6 +117,7 @@ fun PermissionsScreen(
         usageChecker,
         notificationChecker,
         accessibilityChecker,
+        overlayChecker,
         vpnChecker,
         deviceAdminChecker,
     ) {
@@ -119,6 +126,7 @@ fun PermissionsScreen(
                 usageGranted = usageChecker.isGranted()
                 notificationsGranted = notificationChecker.isGranted()
                 accessibilityGranted = accessibilityChecker.isGranted()
+                overlayGranted = overlayChecker.isGranted()
                 vpnGranted = vpnChecker.isGranted()
                 deviceAdminGranted = deviceAdminChecker.isGranted()
             }
@@ -139,6 +147,13 @@ fun PermissionsScreen(
     )
     val accessibilityActionLabel = stringResource(
         if (accessibilityGranted || accessibilityConsentAt > 0L) {
+            R.string.action_open_settings
+        } else {
+            R.string.permission_set_up
+        },
+    )
+    val overlayActionLabel = stringResource(
+        if (overlayGranted || overlayConsentAt > 0L) {
             R.string.action_open_settings
         } else {
             R.string.permission_set_up
@@ -221,6 +236,23 @@ fun PermissionsScreen(
                     onOpenAccessibilitySettings()
                 } else {
                     onOpenDisclosure(DisclosureType.Accessibility)
+                }
+            },
+        )
+        PermissionCard(
+            icon = Icons.Outlined.Layers,
+            name = stringResource(R.string.perm_overlay),
+            reason = stringResource(R.string.perm_overlay_reason),
+            status = stringResource(
+                if (overlayGranted) R.string.permission_state_on else R.string.permission_state_off,
+            ),
+            statusOn = overlayGranted,
+            setupLabel = overlayActionLabel,
+            onSetup = {
+                if (overlayGranted || overlayConsentAt > 0L) {
+                    onOpenOverlaySettings()
+                } else {
+                    onOpenDisclosure(DisclosureType.Overlay)
                 }
             },
         )

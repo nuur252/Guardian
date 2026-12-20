@@ -2,7 +2,7 @@
 
 Every sensitive capability the app uses, what the reviewer will ask, and the
 answer with the in-app evidence behind it. Sources: Play policy pages listed at
-the end; checked 19 November 2026.
+the end; checked 20 December 2026.
 
 ## 1. AccessibilityService (declaration required)
 
@@ -18,8 +18,12 @@ Accessibility declaration form is mandatory for every version code.
 What the service actually does: it reads the foreground package name so app
 limits, schedules, and the pause screen can react, and it matches the system VPN
 and Device Admin screens by package and class only so the parent PIN gates them.
-It never reads screen text, never performs gestures, never captures the screen,
-and stores no accessibility event.
+If Accessibility is turned off while the filter is on, a limited fallback reads
+resumed Settings package/class names from UsageStats access and shows the same
+PIN screen when Display over other apps allows a background start. Neither path
+reads screen text, performs gestures, captures the screen, or stores
+accessibility events; bypassing Accessibility is reported in a notification and
+on the Status screen.
 
 In-app disclosure, already built:
 
@@ -42,7 +46,7 @@ Video script for the declaration (record on the SM-A155F, 60 to 90 seconds):
 6. Show the core use: open a limited app, hit the limit, show the pause screen.
 7. Leave and re-enter the disclosure to show it can be replayed.
 
-## 2. isMonitoringTool metadata flag (required, code change pending)
+## 2. isMonitoringTool metadata flag (required)
 
 The Malware policy treats a parental-control app that watches another person's
 device as a monitoring app. It must declare itself:
@@ -51,8 +55,7 @@ device as a monitoring app. It must declare itself:
 <meta-data android:name="isMonitoringTool" android:value="child_monitoring" />
 ```
 
-Status: **not yet in the manifest.** Add it in `AndroidManifest.xml` inside
-`<application>` before the release build.
+Status: **present in `AndroidManifest.xml` inside `<application>`.**
 
 Monitoring-app requirements and where each is met:
 
@@ -91,7 +94,9 @@ is never transmitted.
 
 Used only so removing Guardian requires the parent PIN. The policy line to watch
 is Elevated Privilege Abuse: "don't write code that prevents a user's app from
-being uninstalled."
+being uninstalled." Release 1.0.3 temporarily disabled this for a lost-PIN
+recovery build; release 1.0.4 restores the normal policy and removes the
+automatic admin-removal code.
 
 How Guardian stays inside that line:
 
@@ -105,13 +110,24 @@ How Guardian stays inside that line:
 If review pushes back, the fallback is to ship without Device Admin in the first
 release and keep the PIN grace only. That is a product call for Nor.
 
-## 6. Notifications
+## 6. Display over other apps (fallback only)
+
+`SYSTEM_ALERT_WINDOW` is requested for the limited VPN Settings PIN guard when
+Accessibility is turned off. Android uses the app-op as a background
+activity-start exemption so the PIN screen can open over VPN settings; Guardian
+never draws an overlay itself. Usage access plus Display over other apps are
+both disclosed on the Permissions screen before the system toggle opens. Denying
+the permission is supported: the fallback is unavailable, notification id 45 and
+the Status screen say so, and the guard resumes when Accessibility is turned back
+on.
+
+## 7. Notifications
 
 `POST_NOTIFICATIONS` powers the ongoing notice. Denied is a supported state: the
 filter keeps running and both Status and Today show the notice card with a
 `Show notice` action that opens the app's notification settings.
 
-## 7. Reboot
+## 8. Reboot
 
 `RECEIVE_BOOT_COMPLETED` restores the filter only while the stored switch is on
 and VPN consent still exists. No background consent prompt, no hidden start after

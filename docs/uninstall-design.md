@@ -53,81 +53,76 @@ Settings > Remove Guardian (`parent/settings/remove`):
   screen, so a VPN gear subpage is not misclassified as admin protection. It is
   package and class information only: no view is read, no text is compared, and
   no gesture is performed.
-- Host: the existing block activity, in a dedicated admin-guard mode. It keeps
-  its own empty task, ignores Back, and lets Home work.
+- Host: `GuardActivity`, in its own empty-affinity task excluded from recents.
+  Both Accessibility and fallback starts pass `EXTRA_KIND`; the activity arms
+  `GuardState` only when it actually starts, and `GuardState.showing` tracks
+  whether it is resumed, so a hidden or destroyed guard cannot leave stale
+  state that suppresses later fallback launches. It ignores Back and lets Home
+  work.
 - Copy: "Uninstall protection is on" / "Enter your parent PIN to change it.
   Turning it off lets the child remove Guardian without the parent PIN." The
-  unlock button reads "Unlock protection", and the grace note under it reads
-  "After a correct PIN, protection stays unlocked for 60 seconds." The PIN pad
-  is the existing gate, including the wrong-try lockout.
-- Correct PIN: set a 60 second grace timestamp, close the host, and return to
+  unlock button reads "Unlock settings" (or "Unlock protection" on the admin
+  screen), and the grace note under it reads "After a correct PIN, settings
+  stay unlocked for 60 seconds." The PIN pad is the existing gate, including
+  the wrong-try lockout.
+- Correct PIN: grant a per-kind 60 second grace, close the host, and return to
   Settings. The guard ignores the screen while the grace lasts, so the parent
-  can finish deactivating or uninstalling.
+  can finish deactivating or uninstalling. A recheck runs at expiry so leaving
+  the guarded screen open does not leave it ungated after 60 seconds.
 - Wrong PIN, lockout, or Back/Home: the host stays or exits to Home, and the
   Settings screen is not usable underneath.
 - Guardian's own package is always allowed so the guard cannot block itself.
 
-## Temporary recovery build 1.0.3
+## Release 1.0.3 recovery build and 1.0.4 restoration
 
-Release 1.0.3 temporarily disables uninstall protection because the current
-Parent PIN was lost and cannot authenticate the parent removal screen. The
-package name and signing key are unchanged, so this build installs in place over
-1.0.0–1.0.2 and keeps all app data, rules, and the stored PIN hash untouched.
+Release 1.0.3 was a temporary recovery build made while the Parent PIN was lost.
+It set `UninstallProtectionPolicy.enabled = false`, hid the Device Admin card,
+and called `GuardianProtection.enforceBuildPolicy()` from app launch, boot,
+package replacement, Accessibility start, and Device Admin enable to remove
+Guardian's own active admin component without the PIN. It deliberately did not
+change app data, rules, schedules, filter settings, or the PIN hash, and the
+1.0.3 release remains published and intact.
 
-What is disabled:
+Release 1.0.4 restores normal uninstall protection:
 
-- `UninstallProtectionPolicy.enabled` is `false` for this release. The
-  Accessibility guard ignores the Device Admin screens while it is off, the
-  Permissions screen hides the Device Admin card, and onboarding does not
-  request or record Device Admin consent.
-- The status screen treats Uninstall protection as neutral Off and does not
-  write the stored `uninstallProtectionWanted` preference.
-
-How the existing active admin is removed safely:
-
-1. `GuardianProtection.enforceBuildPolicy()` calls
-   `DevicePolicyManager.removeActiveAdmin()` for Guardian's own
-   `GuardianDeviceAdminReceiver` component when it is active. Android allows an
-   app to remove its own active admin without the Parent PIN.
-2. It runs from `MainActivity.onCreate`, `BootReceiver` (including
-   `ACTION_MY_PACKAGE_REPLACED`, so an in-place update removes the old admin even
-   before the app is opened), `GuardianAccessibilityService` create/connect, and
-   `GuardianDeviceAdminReceiver.onEnabled` if the system tries to enable it
-   again.
-3. It changes no PIN, rules, schedules, web-filter settings, or other app data.
-   It does not clear or rewrite the stored uninstall-protection preference.
-4. After installing 1.0.3, the phone can uninstall Guardian through normal
-   Android Settings. Reinstalling starts with fresh app data and lets the parent
-   set a new PIN.
-
-This recovery behavior is code- and unit-tested for the policy flag; real-phone
-verification of the update-and-uninstall path remains pending until the
-SM-A155F is available. To re-enable uninstall protection, ship a later release
-that sets `UninstallProtectionPolicy.enabled` back to `true`.
+- `UninstallProtectionPolicy.enabled` is `true` again, and the
+  `enforceBuildPolicy()` cleanup and all of its call sites are removed.
+- Permissions and onboarding show the Device Admin card and disclosure again;
+  the status screen treats a missing admin as "Needs attention" when the
+  parent's stored `uninstallProtectionWanted` is true.
+- Updating in place keeps the package name, signing key, app data, PIN hash,
+  rules, schedules, and filter settings. On the SM-A155F the active Device
+  Admin stayed active through `adb install -r` of 1.0.4. If the admin had been
+  deactivated under 1.0.3, the status screen shows Attention and the parent can
+  reactivate it from Permissions after the PIN gate and disclosure.
+- There is no hidden bypass or backdoor: deactivation and uninstall still pass
+  through the normal system screens and the Parent PIN guard.
 
 ## Failure states
 
 | State | Detection | UI |
 | --- | --- | --- |
 | Admin inactive | `DevicePolicyManager.isAdminActive` false | status check "Uninstall protection" shows a problem row and the Permissions row shows Off |
-| Accessibility off | service not bound | status problem row explains the guard needs Accessibility; the OS still blocks uninstall, but deactivation is not PIN-gated |
+| Accessibility off | service not bound | status problem row explains the guard needs Accessibility; the OS still blocks uninstall, but the Settings guard may not gate deactivation. The UsageStats fallback is designed for the VPN settings route and is not claimed as complete Device Admin protection without Accessibility |
 | Another admin app | system list | not Guardian's concern; the guard only matches the screens, not the admin list |
 | Device owner or managed profile | `isDeviceOwnerApp` | out of scope for version 1; the app never provisions one |
 
 ## What this cannot do
 
-- With Accessibility turned off, a child who reaches Android Settings can
-  deactivate the admin. The OS still requires that visible step, and the status
-  screen reports the weaker state.
+- With Accessibility turned off, a child who reaches Android Settings may
+  deactivate the admin through the Samsung deactivation screen. The OS still
+  requires that visible step, the OS still refuses uninstall while the admin is
+  active, and the status screen reports the weaker state.
 - Safe mode, recovery, and `adb uninstall` (debug builds) bypass the admin. The
-  release build has no debug flag.
+  release build has no debug flag. Quick Settings and other system-level routes
+  outside the matched Settings classes are not covered.
 - An OEM that hides or renames the deactivation screen can slip past the guard.
   The class list is a constant with a recorded measurement per OEM, and a miss
   fails open to the system screen rather than trapping the child.
 - Device Admin is a sensitive permission. The Play listing must declare it and
   the disclosure copy stays as written in `design.md`.
 
-## Verification plan
+## Verification plan and measured results
 
 Measured on the SM-A155F: the Samsung deactivation screen refuses any intent
 that carries `FLAG_ACTIVITY_NEW_TASK` and finishes itself (`SecDeviceAdminAdd:
@@ -136,15 +131,26 @@ that flag, so the screen is verified from inside Settings, never from adb. The
 same screen also hides its activity name from Accessibility, which is why the
 guard resolves the class from UsageStats as described above.
 
-- Admin active, `adb shell pm uninstall com.nordev.guardian` fails with the
-  device-admin error.
-- Uninstall from Settings reaches the Samsung deactivation screen, the guard
-  host appears, a wrong PIN keeps it, and the correct PIN lets the parent
-  continue.
-- The parent removal screen requires the PIN even in an unlocked session and
-  reaches the system uninstall confirmation.
-- Cancel the system uninstall: Guardian stays, protection is off, and the status
-  screen says so.
-- Accessibility off: deactivation is not gated and the status problem row shows
-  the weaker state.
-- Clean logcat and crash buffer through every path.
+Verified on the SM-A155F with the 1.0.4 release build on 20 December 2026:
+
+- Admin active, `adb shell pm uninstall com.nordev.guardian` failed with
+  `DELETE_FAILED_DEVICE_POLICY_MANAGER` (exit 1) and the package stayed
+  installed.
+- Settings → Apps → Guardian → Uninstall showed the "Uninstall protection is
+  on" guard; wrong PIN `000000` was rejected; the correct PIN reached the
+  Samsung `DeviceAdminAdd` screen ("Deactivate and uninstall"). Canceling left
+  the admin active and the package intact.
+- Device Admin settings: wrong PIN stayed blocked; correct PIN granted 60
+  seconds; Deactivate within grace deactivated the admin; status then showed
+  Attention; re-activating through Review → Parent PIN gate → Permissions →
+  disclosure → Activate Device Admin restored the active admin.
+- In-place `adb install -r` of 1.0.4 preserved app data, schedules, settings,
+  Device Admin, and VPN consent (`tun0` stayed up).
+- Fallback mode (Accessibility off, Usage access and Display over other apps
+  allowed) guarded the VPN settings and VPN profile pages as documented in
+  `vpn-design.md`; the Device Admin fallback path itself was not re-tested.
+- Not tested in this pass: actual uninstall/uninstall-cancel after Parent PIN
+  (the removal screen behavior was covered in the earlier 1.0.2 pass), battery
+  optimization, and reboot recovery (rebooting would lock the phone with a
+  credential unavailable to the test harness). Do not report those as
+  re-verified for 1.0.4.

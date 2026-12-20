@@ -26,7 +26,8 @@
     <string name="check_web_issue_stopped">The filter stopped. Adult sites can load until it is back on.</string>
     <string name="check_web_issue_another_vpn">Another VPN is on. Guardian\'s filter cannot run.</string>
     <string name="check_web_issue_no_network">No network. Connect to Wi-Fi or mobile data so the filter can run.</string>
-    <string name="check_web_issue_accessibility">Accessibility is off. VPN settings can be changed without your PIN.</string>
+    <string name="check_web_issue_accessibility">Accessibility is off. A limited fallback still asks for your PIN on VPN settings. Turn Accessibility back on for full protection.</string>
+    <string name="check_web_issue_accessibility_fallback">Accessibility is off and the fallback PIN guard is not available. Turn Accessibility back on or allow Usage access and Display over other apps.</string>
     <string name="check_uninstall_issue">Uninstall protection is off. Android can remove Guardian without your PIN.</string>
     <string name="protection_level_standard">Protection level: Standard</string>
     <string name="protection_level_strong">Protection level: Strong</string>
@@ -124,6 +125,8 @@
     <string name="problem_notice_action">Show notice</string>
     <string name="perm_accessibility">Accessibility</string>
     <string name="perm_accessibility_reason">Shows the pause screen and guards VPN, Accessibility, and app settings with your PIN.</string>
+    <string name="perm_overlay">Display over other apps</string>
+    <string name="perm_overlay_reason">Lets the PIN guard appear over VPN settings if Accessibility is turned off.</string>
     <string name="perm_vpn">VPN filter</string>
     <string name="perm_vpn_reason">Checks website domains against the block list on this phone.</string>
     <string name="perm_admin">Device Admin</string>
@@ -143,6 +146,7 @@
     <string name="disclosure_usage_body">Guardian reads how long apps are in the foreground so it can show screen time and enforce daily limits. It does not read what you do inside apps. Android opens a settings screen where you grant this access.</string>
     <string name="disclosure_notifications_body">Android requires a visible notice while Guardian protects the phone. The notice shows whether protection is on and opens the status screen. It does not show app names or personal data.</string>
     <string name="disclosure_accessibility_body">Guardian uses Accessibility to notice which app is open. When a limit or schedule applies, Guardian shows a pause screen instead. While protection is on, it also shows a PIN screen before Android\'s VPN, Accessibility, app details, and Device Admin settings. Guardian does not read text on the screen, watch taps, type for you, or control other apps. You can turn this off at any time in Android Settings.</string>
+    <string name="disclosure_overlay_body">Android normally stops one app from opening a screen over another. Guardian uses Display over other apps only as a fallback: if Accessibility is turned off, this lets Guardian\'s Parent PIN screen still open when someone goes to Android\'s VPN settings. Guardian does not draw anything over other apps while Accessibility is on.</string>
     <string name="disclosure_vpn_body">Guardian uses a local VPN to check website domain names. Names on the block list are answered on this phone. Every other lookup goes over encrypted DNS to CleanBrowsing\'s free Family filter, which blocks adult, VPN, and proxy sites. Guardian does not send your browsing to a Guardian server and keeps no history. Guardian does not inspect page content and does not hide your IP address. Android shows a VPN key while the filter runs.</string>
     <string name="disclosure_admin_body">Guardian uses Device Admin so the app cannot be uninstalled without your PIN. It does not wipe the phone, lock the screen, or change your password. You can remove Guardian later with your PIN.</string>
     <string name="disclosure_consent">I understand what this permission does.</string>
@@ -151,6 +155,7 @@
     <string name="disclosure_action_usage">Open Usage access settings</string>
     <string name="disclosure_action_notifications">Allow notifications</string>
     <string name="disclosure_action_accessibility">Open Accessibility settings</string>
+    <string name="disclosure_action_overlay">Allow display over other apps</string>
     <string name="disclosure_action_vpn">Allow VPN access</string>
     <string name="disclosure_action_admin">Activate Device Admin</string>
     <string name="device_admin_explanation">Guardian blocks uninstall until the parent PIN is entered. It does not wipe the phone, lock the screen, or change your password.</string>
@@ -272,6 +277,9 @@
     <string name="alert_filter_another_vpn_body">Another VPN is on, so Guardian\'s filter cannot run. Turn off the other VPN, then open Guardian to restore filtering.</string>
     <string name="alert_filter_failed_title">Website filter could not be restored</string>
     <string name="alert_filter_failed_body">Guardian could not turn the VPN filter back on. Open Guardian to check protection and turn the filter on.</string>
+    <string name="alert_accessibility_off_title">Guardian protection is weakened</string>
+    <string name="alert_accessibility_off_body">Accessibility was turned off. Guardian\'s normal Parent PIN guard is off. A limited fallback still asks for the PIN on VPN settings. Open Guardian and turn Accessibility back on.</string>
+    <string name="alert_accessibility_off_unprotected_body">Accessibility was turned off and the fallback PIN guard cannot open. VPN settings can be changed without your PIN. Open Guardian, turn Accessibility back on, and allow Usage access and Display over other apps.</string>
     <string name="web_lockdown_setup_title">Make the filter harder to turn off</string>
     <string name="web_lockdown_setup_body">Open VPN settings once and turn on Always-on VPN for Guardian and Block connections without VPN. Android does not let Guardian turn these on without Device Owner. When they are on, websites stop loading if the filter stops.</string>
     <string name="web_filter_off_title">Website filter is off</string>
@@ -283,7 +291,7 @@
     </plurals>
     <string name="empty_web">No custom sites. Guardian blocks its adult site list.</string>
     <string name="web_help_title">What the filter cannot do</string>
-    <string name="web_help_body">Some apps and browsers use their own DNS or a direct connection and can bypass the filter. Android\'s Quick Settings VPN switch cannot be PIN-locked, and the Settings guards need Accessibility. Guardian does not inspect HTTPS traffic or keep browsing history, and cannot promise perfect blocking. For extra deterrence, turn on Always-on VPN and Block connections without VPN in Android\'s VPN settings.</string>
+    <string name="web_help_body">Some apps and browsers use their own DNS or a direct connection and can bypass the filter. Android\'s Quick Settings VPN switch cannot be PIN-locked, and the Settings guards need Accessibility or the limited fallback with Usage access and Display over other apps. Guardian does not inspect HTTPS traffic or keep browsing history, and cannot promise perfect blocking. For extra deterrence, turn on Always-on VPN and Block connections without VPN in Android\'s VPN settings.</string>
     <string name="web_status_on_title">Website filter is on</string>
     <string name="web_status_on_body">CleanBrowsing Family filters this phone, plus your blocked sites and Guardian\'s adult list.</string>
     <string name="web_status_upstream_title">CleanBrowsing is not reachable</string>

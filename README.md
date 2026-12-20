@@ -6,19 +6,17 @@ Guardian sets daily app limits, bedtime and study schedules, and a DNS-based
 website filter, then reports screen time to the parent. There is no Guardian
 account, no Guardian server, no ads, and no analytics.
 
-**Current release: [v1.0.3](https://github.com/Nor2522/Guardian/releases/tag/v1.0.3)** —
-Android 8.0+ (API 26), `com.nordev.guardian`, versionCode 4.
+**Current release: [v1.0.4](https://github.com/Nor2522/Guardian/releases/tag/v1.0.4)** —
+Android 8.0+ (API 26), `com.nordev.guardian`, versionCode 5.
 
-**Recovery build note:** Uninstall protection (Device Admin) is temporarily
-disabled in 1.0.3 so a phone whose Parent PIN was lost can remove Guardian and
-set a new PIN. Updating keeps app data and the existing PIN; this release only
-removes Guardian's active Device Admin component. It does not reset or replace
-the PIN.
-
-**Verification note:** The 1.0.2 VPN deletion guard and recovery remain
-unit-tested and built, but real-device verification on the SM-A155F is still
-pending. Samsung VPN guard and recovery behavior should not be treated as
-confirmed until tested on that phone.
+**Verification note:** Release 1.0.4 restores production Device Admin uninstall
+protection and was tested on the Samsung SM-A155F for admin activation and
+deactivation PIN gates, uninstall refusal, Settings/VPN PIN guards, in-place
+update data preservation, VPN profile deletion detection and consent recovery,
+and the UsageStats fallback guard with Accessibility off. Reboot recovery was
+not re-run in this pass, and Android's Quick Settings VPN controls remain
+unguardable by the app; see [`docs/vpn-design.md`](docs/vpn-design.md) and
+[`docs/uninstall-design.md`](docs/uninstall-design.md) for exact limits.
 
 [Website](https://nor2522.github.io/Guardian/) ·
 [Download](https://github.com/Nor2522/Guardian/releases/latest) ·
@@ -69,7 +67,7 @@ Guardian is a single Android app with no backend.
 | --- | --- |
 | `UsageStatsManager` | Reads foreground time per app for screen time and limits |
 | Accessibility service | Notices which app is in the foreground so limits and schedules can act, and gates the system VPN and Device Admin screens behind the PIN. It does not read screen text, capture the screen, or perform gestures |
-| `VpnService` | Runs a local, DNS-only tunnel that forwards queries over TLS (port 853) to CleanBrowsing Family; blocked names are answered on the phone |
+| `VpnService` | Runs a local, DNS-only tunnel that forwards queries over TLS (port 853) to CleanBrowsing Family; blocked names are answered on the phone. It also runs the UsageStats fallback guard when Accessibility is off and Usage access plus Display over other apps are granted |
 | `DeviceAdminReceiver` | Makes uninstall require the parent PIN |
 | DataStore | Keeps rules, blocked sites, and the PIN hash in app-private storage |
 
@@ -80,7 +78,10 @@ leaves the device is the domain names looked up while the filter is on.
 
 - A DNS filter cannot see inside HTTPS. Apps and browsers that use their own
   encrypted DNS, or connect to a hardcoded IP address, can bypass it.
-- Android's Quick Settings can turn the VPN off without the app's guard.
+- Android's Quick Settings can turn the VPN off without the app's guard. The
+  fallback when Accessibility is off needs Usage access and Display over other
+  apps, and direct links into generic Settings containers may not be recognized.
+  See [`docs/vpn-design.md`](docs/vpn-design.md) for the exact routes.
 - When CleanBrowsing is unreachable, lookups fail rather than resolve unfiltered.
 - Guardian does not read messages, photos, passwords, or keystrokes, and does not
   use the camera, microphone, or location.
@@ -90,24 +91,26 @@ leaves the device is the domain names looked up while the filter is on.
 
 ### From GitHub Releases
 
-1. Download `Guardian-1.0.3.apk` from the
+1. Download `Guardian-1.0.4.apk` from the
    [latest release](https://github.com/Nor2522/Guardian/releases/latest).
 2. Open it on the phone and allow your browser or file manager to install unknown
    apps when Android asks. This can be switched back off afterwards.
 3. Play Protect may warn that the app did not come from Google Play. Verify the
    fingerprint below, then install anyway.
-4. If installing over an earlier build, open Guardian once after the update and
-   confirm Android no longer lists Guardian as a Device Admin, then uninstall
-   normally. On a fresh install, grant the checks you want: Usage access,
-   Accessibility, the local VPN, and notifications. Uninstall protection is
-   temporarily disabled in 1.0.3, so Device Admin is not requested.
+4. If installing over 1.0.3, data, rules, schedules, filter settings, and the PIN
+   are preserved. 1.0.3 temporarily disabled Device Admin; 1.0.4 restores it, so
+   open Guardian once after the update and confirm Uninstall protection is on
+   (or activate it from Permissions). On a fresh install, grant the checks you
+   want: Usage access, Accessibility, the local VPN, notifications, Display over
+   other apps (the limited fallback if Accessibility is off), and Device Admin
+   for uninstall protection. Each permission has its own disclosure in the app.
 
 The APK is signed with the release key. It updates in place over any build signed
 with the same key and keeps the PIN, rules, and usage data; a build signed with a
 different key cannot be installed over it.
 
 ```
-SHA-256  dd407c64704a67abe46a7804b6931db4f0549e4c50148201c7832607b259fc58
+SHA-256  cd658a54a2f2afc81215f030483bb0ce9e48a7639e213949386766e99f744579
 Signer   CN=Guardian, O=NorDev, C=SO
 Cert     BB:8E:AA:B0:27:F9:29:FA:B4:1B:B1:86:B0:4D:29:58:07:62:8D:CE:4E:E4:B6:50:75:1C:8C:F5:D9:77:A2:69
 ```
@@ -166,8 +169,9 @@ TalkBack.
 
 ## Tests and docs
 
-- 90 unit tests (`./gradlew testDebugUnitTest`) cover schedule windows, domain
-  matching, PIN hashing, policy coding, DNS packet handling, and usage summaries.
+- 128 unit tests (`./gradlew testDebugUnitTest`) cover schedule windows, domain
+  matching, PIN hashing, protection policy, guard matching, DNS packet handling,
+  and usage summaries.
 - [`docs/design.md`](docs/design.md) — visual and interaction contract
 - [`docs/vpn-design.md`](docs/vpn-design.md) — DNS filter design
 - [`docs/uninstall-design.md`](docs/uninstall-design.md) — uninstall protection

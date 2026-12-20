@@ -17,17 +17,18 @@ import com.nordev.guardian.BuildConfig
 import com.nordev.guardian.MainActivity
 import com.nordev.guardian.R
 import com.nordev.guardian.data.prefs.PolicyRepository
+import com.nordev.guardian.data.prefs.SettingsRepository
 import com.nordev.guardian.data.web.BlocklistRepository
 import com.nordev.guardian.data.web.UpstreamHealth
 import com.nordev.guardian.data.web.WebFilterStatus
 import com.nordev.guardian.data.web.WebFilterStatusReader
 import com.nordev.guardian.domain.web.DomainMatcher
+import com.nordev.guardian.service.admin.UninstallProtectionPolicy
 import com.nordev.guardian.service.dns.DnsMessage
 import com.nordev.guardian.service.dns.DnsQuestion
 import com.nordev.guardian.service.dns.DotClient
 import com.nordev.guardian.service.dns.IpPacket
 import com.nordev.guardian.service.dns.UdpPacket
-import com.nordev.guardian.ui.nav.GuardState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -67,6 +68,11 @@ class DnsFilterVpnService : VpnService() {
     @Volatile
     private var policyEnabled = true
 
+    @Volatile
+    private var uninstallProtectionWanted = false
+
+    private var guardMonitor: SettingsGuardMonitor? = null
+
     // A loss is reported once per established tunnel. onRevoke, the reader
     // exiting, and the network callback can all notice the same loss.
     @Volatile
@@ -91,6 +97,20 @@ class DnsFilterVpnService : VpnService() {
                 if (!policy.enabled) stopFilter()
             }
         }
+        scope.launch {
+            SettingsRepository(this@DnsFilterVpnService).uninstallProtectionWanted
+                .collect { wanted -> uninstallProtectionWanted = wanted }
+        }
+        val monitor = SettingsGuardMonitor(this, scope) { kind ->
+            GuardPolicy.applies(
+                kind = kind,
+                webFilterEnabled = policyEnabled,
+                uninstallProtectionEnabled = UninstallProtectionPolicy.enabled,
+                uninstallProtectionWanted = uninstallProtectionWanted,
+            )
+        }
+        guardMonitor = monitor
+        monitor.start()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -115,6 +135,9 @@ class DnsFilterVpnService : VpnService() {
             output = FileOutputStream(descriptor.fileDescriptor)
             running = true
             lossReported = false
+            // A manual re-approval starts the tunnel again. Any earlier
+            // "needs consent" or "filter stopped" alert is now stale.
+            FilterAlertNotifier.clear(this)
             reader = Thread({ readLoop(descriptor) }, "guardian-dns-reader").apply { start() }
             if (BuildConfig.DEBUG) Log.d(TAG, "filter up")
             // Probe once at start so the Web tab can report an unreachable
@@ -133,18 +156,17 @@ class DnsFilterVpnService : VpnService() {
         handleLoss(TAMPER_VPN_REVOKED)
     }
 
-    // A parent who just passed the Settings guard is making an authorized
-    // change, so stop without fighting the change. Any other loss closes the
-    // tunnel, records the tamper and notification in FilterRecovery, and tries
-    // to bring the filter back as soon as Android allows it. Recovery itself
-    // does not need the Parent PIN.
+    // Any loss outside Guardian's own off switch closes the tunnel, records
+    // the tamper and notification in FilterRecovery, and tries to bring the
+    // filter back as soon as Android allows it. Deleting the VPN profile is
+    // not an alternate way to turn filtering off, so even a change made after
+    // the Settings guard is reported when the profile disappears. Recovery
+    // itself does not need the Parent PIN; turning the in-app switch off does.
     @Synchronized
     private fun handleLoss(reason: String) {
         if (lossReported) return
         lossReported = true
-        val authorized = GuardState.wasRecentlyUnlocked()
         stopFilter()
-        if (authorized) return
         val app = applicationContext
         recoveryScope.launch {
             FilterRecovery.recover(
@@ -208,6 +230,8 @@ class DnsFilterVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        guardMonitor?.stop()
+        guardMonitor = null
         vpnLossCallback?.let { callback ->
             runCatching {
                 getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)

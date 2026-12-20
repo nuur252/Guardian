@@ -12,6 +12,7 @@ class ProtectionStatusModelTest {
         schedulesConfigured: Boolean = false,
         usageAccessGranted: Boolean = true,
         accessibilityGranted: Boolean = true,
+        overlayGranted: Boolean = true,
         webFilterEnabled: Boolean = true,
         webFilterStatus: WebFilterStatus = WebFilterStatus.On,
         uninstallWanted: Boolean = true,
@@ -22,6 +23,7 @@ class ProtectionStatusModelTest {
         schedulesConfigured = schedulesConfigured,
         usageAccessGranted = usageAccessGranted,
         accessibilityGranted = accessibilityGranted,
+        overlayGranted = overlayGranted,
         webFilterEnabled = webFilterEnabled,
         webFilterStatus = webFilterStatus,
         uninstallWanted = uninstallWanted,
@@ -109,6 +111,23 @@ class ProtectionStatusModelTest {
         )
         assertEquals(CheckState.Attention, result.checks[1].state)
         assertEquals(CheckIssue.WebAccessibility, result.checks[1].issue)
+    }
+
+    @Test
+    fun webFilterWithoutAccessibilityNeedsBothFallbackGrants() {
+        val noOverlay = overview(
+            limitsConfigured = false,
+            accessibilityGranted = false,
+            overlayGranted = false,
+        )
+        assertEquals(CheckIssue.WebAccessibilityNoFallback, noOverlay.checks[1].issue)
+
+        val noUsage = overview(
+            limitsConfigured = false,
+            accessibilityGranted = false,
+            usageAccessGranted = false,
+        )
+        assertEquals(CheckIssue.WebAccessibilityNoFallback, noUsage.checks[1].issue)
     }
 
     @Test

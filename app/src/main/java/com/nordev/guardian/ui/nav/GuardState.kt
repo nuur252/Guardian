@@ -19,41 +19,47 @@ object GuardState {
     var kind: GuardKind? by mutableStateOf<GuardKind?>(null)
         private set
 
+    // True only while GuardActivity is actually resumed. The process can stay
+    // alive (the VPN service is in it) after the guard is hidden with Home or
+    // its activity is destroyed, so a non-null kind alone does not prove the
+    // guard is still on screen.
+    @Volatile
+    var showing: Boolean = false
+        private set
+
     @Volatile
     private var graceKind: GuardKind? = null
 
     @Volatile
     private var graceUntil: Long = 0L
 
-    // A just-unlocked parent change in System Settings is authorized, so the
-    // tunnel revocation it causes should not raise a tamper alert.
-    @Volatile
-    private var lastUnlockElapsed: Long = 0L
-
     fun guard(kind: GuardKind) {
         this.kind = kind
     }
 
+    fun setShowing(value: Boolean) {
+        showing = value
+    }
+
     fun clear() {
         kind = null
+        showing = false
     }
+
+    fun isShowing(kind: GuardKind): Boolean = this.kind == kind && showing
 
     fun inGrace(kind: GuardKind): Boolean =
         graceKind == kind && SystemClock.elapsedRealtime() < graceUntil
 
-    fun wasRecentlyUnlocked(
-        now: Long = SystemClock.elapsedRealtime(),
-        windowMillis: Long = AUTH_WINDOW_MILLIS,
-    ): Boolean = lastUnlockElapsed > 0L && now - lastUnlockElapsed in 0..windowMillis
+    fun graceRemainingMillis(kind: GuardKind): Long =
+        if (graceKind == kind) (graceUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0L) else 0L
 
     fun grantGrace(kind: GuardKind) {
         val now = SystemClock.elapsedRealtime()
         graceKind = kind
         graceUntil = now + GRACE_MILLIS
-        lastUnlockElapsed = now
         clear()
     }
 
     private const val GRACE_MILLIS = 60_000L
-    private const val AUTH_WINDOW_MILLIS = 120_000L
 }

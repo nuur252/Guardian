@@ -19,6 +19,7 @@ enum class CheckIssue {
     WebAnotherVpn,
     WebNoNetwork,
     WebAccessibility,
+    WebAccessibilityNoFallback,
     UninstallOff,
 }
 
@@ -48,6 +49,7 @@ object ProtectionStatusModel {
         schedulesConfigured: Boolean,
         usageAccessGranted: Boolean,
         accessibilityGranted: Boolean,
+        overlayGranted: Boolean,
         webFilterEnabled: Boolean,
         webFilterStatus: WebFilterStatus,
         uninstallWanted: Boolean,
@@ -62,7 +64,7 @@ object ProtectionStatusModel {
                 usageGranted = usageAccessGranted,
                 accessibilityGranted = accessibilityGranted,
             ),
-            webCheck(webFilterEnabled, webFilterStatus, accessibilityGranted),
+            webCheck(webFilterEnabled, webFilterStatus, accessibilityGranted, usageAccessGranted && overlayGranted),
             uninstallCheck(uninstallWanted, adminActive),
         )
         val hero = when {
@@ -94,15 +96,25 @@ object ProtectionStatusModel {
         enabled: Boolean,
         status: WebFilterStatus,
         accessibilityGranted: Boolean,
+        fallbackReady: Boolean,
     ): CheckStatus {
         if (!enabled) return CheckStatus(ProtectionCheck.Web, CheckState.Off)
         return when (status) {
             WebFilterStatus.On -> if (accessibilityGranted) {
                 CheckStatus(ProtectionCheck.Web, CheckState.On)
-            } else {
-                // The tunnel is up, but without Accessibility the Settings
-                // guard cannot ask for the parent PIN before a change.
+            } else if (fallbackReady) {
+                // The tunnel is up and the limited fallback can still ask for
+                // the PIN on VPN settings, but full Accessibility protection
+                // is off.
                 CheckStatus(ProtectionCheck.Web, CheckState.Attention, CheckIssue.WebAccessibility)
+            } else {
+                // Without Accessibility, Usage access, and Display over other
+                // apps the fallback cannot raise the PIN screen at all.
+                CheckStatus(
+                    ProtectionCheck.Web,
+                    CheckState.Attention,
+                    CheckIssue.WebAccessibilityNoFallback,
+                )
             }
             WebFilterStatus.NeedsConsent ->
                 CheckStatus(ProtectionCheck.Web, CheckState.Attention, CheckIssue.WebNeedsConsent)

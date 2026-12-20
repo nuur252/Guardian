@@ -19,6 +19,7 @@ class SettingsRepository(context: Context) {
     val usageConsentAt: Flow<Long> = store.data.map { it[USAGE_CONSENT_AT] ?: 0L }
     val notificationConsentAt: Flow<Long> = store.data.map { it[NOTIFICATION_CONSENT_AT] ?: 0L }
     val accessibilityConsentAt: Flow<Long> = store.data.map { it[ACCESSIBILITY_CONSENT_AT] ?: 0L }
+    val overlayConsentAt: Flow<Long> = store.data.map { it[OVERLAY_CONSENT_AT] ?: 0L }
     val vpnConsentAt: Flow<Long> = store.data.map { it[VPN_CONSENT_AT] ?: 0L }
     val deviceAdminConsentAt: Flow<Long> = store.data.map { it[DEVICE_ADMIN_CONSENT_AT] ?: 0L }
 
@@ -38,6 +39,10 @@ class SettingsRepository(context: Context) {
 
     suspend fun recordAccessibilityConsent(now: Long = System.currentTimeMillis()) {
         store.edit { it[ACCESSIBILITY_CONSENT_AT] = now }
+    }
+
+    suspend fun recordOverlayConsent(now: Long = System.currentTimeMillis()) {
+        store.edit { it[OVERLAY_CONSENT_AT] = now }
     }
 
     suspend fun recordVpnConsent(now: Long = System.currentTimeMillis()) {
@@ -87,6 +92,7 @@ class SettingsRepository(context: Context) {
         val USAGE_CONSENT_AT = longPreferencesKey("usage_access_consent_at")
         val NOTIFICATION_CONSENT_AT = longPreferencesKey("notifications_consent_at")
         val ACCESSIBILITY_CONSENT_AT = longPreferencesKey("accessibility_consent_at")
+        val OVERLAY_CONSENT_AT = longPreferencesKey("overlay_consent_at")
         val VPN_CONSENT_AT = longPreferencesKey("vpn_consent_at")
         val DEVICE_ADMIN_CONSENT_AT = longPreferencesKey("device_admin_consent_at")
         val UNINSTALL_PROTECTION_WANTED = booleanPreferencesKey("uninstall_protection_wanted")

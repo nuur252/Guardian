@@ -18,6 +18,8 @@ enum class FilterAlertKind {
     NeedsConsent,
     AnotherVpn,
     Failed,
+    AccessibilityOff,
+    AccessibilityOffUnprotected,
 }
 
 // Tells the parent when the tunnel is stopped outside Guardian, when recovery
@@ -27,6 +29,7 @@ enum class FilterAlertKind {
 object FilterAlertNotifier {
     private const val CHANNEL_ID = "protection_alerts"
     private const val NOTIFICATION_ID = 44
+    private const val ACCESSIBILITY_NOTIFICATION_ID = 45
 
     fun notifyDetected(context: Context) = notify(context, FilterAlertKind.Detected)
 
@@ -38,9 +41,26 @@ object FilterAlertNotifier {
 
     fun notifyFailed(context: Context) = notify(context, FilterAlertKind.Failed)
 
+    fun notifyAccessibilityOff(context: Context, fallbackReady: Boolean) =
+        notify(
+            context,
+            if (fallbackReady) {
+                FilterAlertKind.AccessibilityOff
+            } else {
+                FilterAlertKind.AccessibilityOffUnprotected
+            },
+        )
+
     fun clear(context: Context) {
         runCatching {
             context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+        }
+    }
+
+    fun clearAccessibilityAlert(context: Context) {
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)
+                ?.cancel(ACCESSIBILITY_NOTIFICATION_ID)
         }
     }
 
@@ -54,6 +74,8 @@ object FilterAlertNotifier {
             FilterAlertKind.NeedsConsent -> R.string.alert_filter_needs_consent_title
             FilterAlertKind.AnotherVpn -> R.string.alert_filter_another_vpn_title
             FilterAlertKind.Failed -> R.string.alert_filter_failed_title
+            FilterAlertKind.AccessibilityOff -> R.string.alert_accessibility_off_title
+            FilterAlertKind.AccessibilityOffUnprotected -> R.string.alert_accessibility_off_title
         }
         val bodyRes = when (kind) {
             FilterAlertKind.Detected -> R.string.alert_filter_revoked_body
@@ -61,6 +83,9 @@ object FilterAlertNotifier {
             FilterAlertKind.NeedsConsent -> R.string.alert_filter_needs_consent_body
             FilterAlertKind.AnotherVpn -> R.string.alert_filter_another_vpn_body
             FilterAlertKind.Failed -> R.string.alert_filter_failed_body
+            FilterAlertKind.AccessibilityOff -> R.string.alert_accessibility_off_body
+            FilterAlertKind.AccessibilityOffUnprotected ->
+                R.string.alert_accessibility_off_unprotected_body
         }
         val body = context.getString(bodyRes)
         val open = PendingIntent.getActivity(
@@ -81,7 +106,14 @@ object FilterAlertNotifier {
             .setShowWhen(true)
             .setCategory(Notification.CATEGORY_STATUS)
             .build()
-        runCatching { manager.notify(NOTIFICATION_ID, notification) }
+        val notificationId = if (kind == FilterAlertKind.AccessibilityOff ||
+            kind == FilterAlertKind.AccessibilityOffUnprotected
+        ) {
+            ACCESSIBILITY_NOTIFICATION_ID
+        } else {
+            NOTIFICATION_ID
+        }
+        runCatching { manager.notify(notificationId, notification) }
     }
 
     private fun canPost(context: Context, manager: NotificationManager): Boolean {

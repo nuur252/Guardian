@@ -6,7 +6,6 @@ import android.content.Intent
 import android.util.Log
 import com.nordev.guardian.BuildConfig
 import com.nordev.guardian.service.admin.DeviceOwnerPolicy
-import com.nordev.guardian.service.admin.GuardianProtection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,7 +27,6 @@ class BootReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                GuardianProtection.enforceBuildPolicy(app)
                 DeviceOwnerPolicy.applyIfDeviceOwner(app)
                 val outcome = FilterRecovery.recover(
                     context = app,

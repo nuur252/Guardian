@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.net.VpnService
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -257,6 +258,7 @@ fun GuardianNavHost(
                     onOpenUsageSettings = { launchUsageAccessSettings(context) },
                     onOpenNotificationSettings = { launchNotificationSettings(context) },
                     onOpenAccessibilitySettings = { launchAccessibilitySettings(context) },
+                    onOpenOverlaySettings = { launchOverlaySettings(context) },
                     onOpenVpnSettings = { launchVpnAccess(context, vpnConsentLauncher::launch) },
                     onOpenDeviceAdminSettings = { launchDeviceAdmin(context) },
                     requestNotifications = requestNotifications,
@@ -293,6 +295,11 @@ fun GuardianNavHost(
                                 scope.launch { settingsRepository.recordAccessibilityConsent() }
                                 navController.popBackStack()
                                 launchAccessibilitySettings(context)
+                            }
+                            DisclosureType.Overlay.name -> {
+                                scope.launch { settingsRepository.recordOverlayConsent() }
+                                navController.popBackStack()
+                                launchOverlaySettings(context)
                             }
                             DisclosureType.VpnFilter.name -> {
                                 scope.launch { settingsRepository.recordVpnConsent() }
@@ -381,6 +388,19 @@ private fun launchNotificationSettings(context: Context) {
 
 private fun launchAccessibilitySettings(context: Context) {
     runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+}
+
+// Android's per-app overlay toggle. Declaring SYSTEM_ALERT_WINDOW alone does
+// not grant the app-op that lets the VPN fallback raise the PIN screen.
+private fun launchOverlaySettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}"),
+            ),
+        )
+    }
 }
 
 // The system dialog reads getCallingPackage(), which Android only fills in for

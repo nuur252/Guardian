@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Accessibility
 import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Timelapse
 import androidx.compose.material.icons.outlined.VpnKey
@@ -68,6 +69,13 @@ enum class DisclosureType(
         R.string.disclosure_accessibility_body,
         R.string.disclosure_action_accessibility,
         Icons.Outlined.Accessibility,
+        implemented = true,
+    ),
+    Overlay(
+        R.string.perm_overlay,
+        R.string.disclosure_overlay_body,
+        R.string.disclosure_action_overlay,
+        Icons.Outlined.Layers,
         implemented = true,
     ),
     VpnFilter(

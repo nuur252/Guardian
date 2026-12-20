@@ -53,6 +53,7 @@ import com.nordev.guardian.R
 import com.nordev.guardian.data.permissions.AccessibilityAccessChecker
 import com.nordev.guardian.data.permissions.DeviceAdminAccessChecker
 import com.nordev.guardian.data.permissions.NotificationAccessChecker
+import com.nordev.guardian.data.permissions.OverlayAccessChecker
 import com.nordev.guardian.data.permissions.UsageAccessChecker
 import com.nordev.guardian.data.prefs.ParentPinRepository
 import com.nordev.guardian.data.prefs.PolicyRepository
@@ -100,6 +101,7 @@ fun StatusScreen(
     val settingsRepository = remember { SettingsRepository(context) }
     val usageChecker = remember { UsageAccessChecker(context) }
     val accessibilityChecker = remember { AccessibilityAccessChecker(context) }
+    val overlayChecker = remember { OverlayAccessChecker(context) }
     val notificationChecker = remember { NotificationAccessChecker(context) }
     val adminChecker = remember { DeviceAdminAccessChecker(context) }
     val webStatusReader = remember { WebFilterStatusReader(context) }
@@ -114,6 +116,7 @@ fun StatusScreen(
     var hasPin by remember { mutableStateOf<Boolean?>(null) }
     var usageGranted by remember { mutableStateOf(false) }
     var accessibilityGranted by remember { mutableStateOf(false) }
+    var overlayGranted by remember { mutableStateOf(false) }
     var notificationsGranted by remember { mutableStateOf(true) }
     var adminActive by remember { mutableStateOf(false) }
     var webStatus by remember { mutableStateOf(WebFilterStatus.Off) }
@@ -139,6 +142,7 @@ fun StatusScreen(
         hasPin = pinRepository.state().hasPin
         usageGranted = usageChecker.isGranted()
         accessibilityGranted = accessibilityChecker.isGranted()
+        overlayGranted = overlayChecker.isGranted()
         notificationsGranted = notificationChecker.isGranted()
         adminActive = adminChecker.isGranted()
         webStatus = webStatusReader.read(webFilter?.enabled == true)
@@ -147,7 +151,6 @@ fun StatusScreen(
 
     // A pre-existing admin (for example after an update) still counts as the
     // parent's choice. Record it so a later deactivation reads as broken.
-    // Recovery builds disable Device Admin, so they neither record nor report it.
     LaunchedEffect(adminActive, uninstallWanted) {
         if (UninstallProtectionPolicy.enabled && adminActive && !uninstallWanted) {
             settingsRepository.setUninstallProtectionWanted(true)
@@ -163,6 +166,7 @@ fun StatusScreen(
             schedulesConfigured = loadedPolicy.schedules.any { it.enabled },
             usageAccessGranted = usageGranted,
             accessibilityGranted = accessibilityGranted,
+            overlayGranted = overlayGranted,
             webFilterEnabled = loadedFilter.enabled,
             webFilterStatus = webStatus,
             uninstallWanted = UninstallProtectionPolicy.enabled && uninstallWanted,
@@ -387,9 +391,10 @@ private fun ProtectionCheck.icon() = when (this) {
 }
 
 private fun CheckStatus.gateTarget(): StatusGateTarget = when {
-    // Missing Accessibility is fixed on the permission list, even when the
-    // tunnel itself is healthy.
-    issue == CheckIssue.WebAccessibility -> StatusGateTarget.Permissions
+    // Missing Accessibility or the fallback grant is fixed on the permission
+    // list, even when the tunnel itself is healthy.
+    issue == CheckIssue.WebAccessibility ||
+        issue == CheckIssue.WebAccessibilityNoFallback -> StatusGateTarget.Permissions
     // Missing system access is fixed on the permission list.
     check == ProtectionCheck.Limits || check == ProtectionCheck.Uninstall ->
         StatusGateTarget.Permissions
@@ -418,5 +423,6 @@ private fun CheckIssue.textRes(): Int = when (this) {
     CheckIssue.WebAnotherVpn -> R.string.check_web_issue_another_vpn
     CheckIssue.WebNoNetwork -> R.string.check_web_issue_no_network
     CheckIssue.WebAccessibility -> R.string.check_web_issue_accessibility
+    CheckIssue.WebAccessibilityNoFallback -> R.string.check_web_issue_accessibility_fallback
     CheckIssue.UninstallOff -> R.string.check_uninstall_issue
 }

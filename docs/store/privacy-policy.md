@@ -5,7 +5,7 @@ the Settings row open this page.
 
 Published at: https://nor2522.github.io/Guardian/site/
 Contact: `noraliadan252@gmail.com`
-Effective date: 19 November 2026
+Effective date: 20 December 2026
 
 ---
 
@@ -61,6 +61,10 @@ analytics SDK.
   two DNS addresses on this phone. Guardian does not route or inspect other
   traffic and does not use a remote VPN server.
 - **Device admin.** Makes removing Guardian require the parent PIN.
+- **Display over other apps.** Optional fallback only: if Accessibility is turned
+  off, this lets Guardian's Parent PIN screen still open over Android's VPN
+  settings. Guardian does not draw anything over other apps while Accessibility
+  is on.
 - **Notifications.** Shows the ongoing "Guardian is on" notice, which is the
   visible proof that protection is running.
 - **Run at startup.** Restores the filter after a reboot or an app update while

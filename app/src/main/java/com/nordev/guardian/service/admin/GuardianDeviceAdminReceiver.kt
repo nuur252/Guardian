@@ -21,12 +21,8 @@ class GuardianDeviceAdminReceiver : DeviceAdminReceiver() {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                if (UninstallProtectionPolicy.enabled) {
-                    SettingsRepository(context).setUninstallProtectionWanted(true)
-                    DeviceOwnerPolicy.applyIfDeviceOwner(context)
-                } else {
-                    GuardianProtection.enforceBuildPolicy(context)
-                }
+                SettingsRepository(context).setUninstallProtectionWanted(true)
+                DeviceOwnerPolicy.applyIfDeviceOwner(context)
             } finally {
                 pending.finish()
             }
